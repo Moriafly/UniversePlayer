@@ -1,0 +1,56 @@
+package com.moriafly.universeplayer.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import com.moriafly.universeplayer.data.entity.Album
+import com.moriafly.universeplayer.data.entity.AlbumArtist
+import com.moriafly.universeplayer.data.entity.AlbumTrack
+import com.moriafly.universeplayer.data.entity.Artist
+import com.moriafly.universeplayer.data.entity.AudioFile
+import com.moriafly.universeplayer.data.entity.Genre
+import com.moriafly.universeplayer.data.entity.RecentAudio
+import com.moriafly.universeplayer.data.entity.Track
+import com.moriafly.universeplayer.data.entity.TrackArtist
+import com.moriafly.universeplayer.data.entity.TrackGenre
+import com.moriafly.universeplayer.data.entity.TrackTag
+import com.moriafly.universeplayer.data.entity.TrackUserState
+import com.moriafly.universeplayer.data.library.MusicLibraryDao
+import com.moriafly.universeplayer.data.playback.RecentAudioDao
+
+@Database(
+    entities = [
+        RecentAudio::class,
+        AudioFile::class,
+        Track::class,
+        Album::class,
+        Artist::class,
+        Genre::class,
+        AlbumTrack::class,
+        TrackArtist::class,
+        AlbumArtist::class,
+        TrackGenre::class,
+        TrackTag::class,
+        TrackUserState::class,
+    ],
+    version = 1,
+    exportSchema = true,
+)
+internal abstract class PlayerDatabase : RoomDatabase() {
+    abstract fun recentAudioDao(): RecentAudioDao
+    abstract fun musicLibraryDao(): MusicLibraryDao
+
+    companion object {
+        @Volatile
+        private var instance: PlayerDatabase? = null
+
+        fun getInstance(context: Context): PlayerDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(
+                context = context.applicationContext,
+                klass = PlayerDatabase::class.java,
+                name = "player.db",
+            ).build().also { instance = it }
+        }
+    }
+}

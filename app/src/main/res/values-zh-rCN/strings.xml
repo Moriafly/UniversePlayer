@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_audio">打开音频文件</string>
+    <string name="no_audio_selected">选择要播放的音频文件</string>
+    <string name="play">播放</string>
+    <string name="pause">暂停</string>
+    <string name="audio_detected">已识别音频流</string>
+    <string name="audio_probe_failed">未能识别音频流</string>
+    <string name="playback_failed">无法播放此文件</string>
+    <string name="recent_audio_unavailable">上次打开的文件已不可用</string>
+    <string name="recent_audio_save_failed">无法保存最近播放文件</string>
+</resources>

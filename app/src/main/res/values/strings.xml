@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">UniversePlayer</string>
+    <string name="open_audio">Open audio file</string>
+    <string name="no_audio_selected">Choose an audio file to play</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="audio_detected">Audio stream detected</string>
+    <string name="audio_probe_failed">Unable to identify an audio stream</string>
+    <string name="playback_failed">Unable to play this file</string>
+    <string name="recent_audio_unavailable">The last file is unavailable</string>
+    <string name="recent_audio_save_failed">Unable to save this file to recent playback</string>
+</resources>

@@ -1,0 +1,324 @@
+package com.moriafly.universeplayer.data.library
+
+import android.database.sqlite.SQLiteConstraintException
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.moriafly.universeplayer.data.PlayerDatabase
+import com.moriafly.universeplayer.data.entity.TrackUserState
+import com.moriafly.universeplayer.data.metadata.AlbumTags
+import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
+import com.moriafly.universeplayer.data.metadata.ArtistDetails
+import com.moriafly.universeplayer.data.metadata.AudioCompression
+import com.moriafly.universeplayer.data.metadata.AudioFileDetails
+import com.moriafly.universeplayer.data.metadata.AudioFormat
+import com.moriafly.universeplayer.data.metadata.GenreDetails
+import com.moriafly.universeplayer.data.metadata.ReplayGain
+import com.moriafly.universeplayer.data.metadata.TagState
+import com.moriafly.universeplayer.data.metadata.TrackTags
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MusicLibraryRepositoryTest {
+    private lateinit var database: PlayerDatabase
+    private lateinit var library: MusicLibraryRepository
+
+    @Before
+    fun createDatabase() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        database = Room.inMemoryDatabaseBuilder(
+            context = context,
+            klass = PlayerDatabase::class.java,
+        ).build()
+        library = MusicLibraryRepository(database)
+    }
+
+    @After
+    fun closeDatabase() = database.close()
+
+    @Test
+    fun distinguishesSameTitleReleasesAndCreditRolesWhileOrderingDiscs() = runBlocking {
+        val compiler = credit(
+            identityKey = "artist:compilation",
+            name = "Various Artists",
+            creditedName = "Various Artists",
+        )
+        val performer = credit(
+            identityKey = "artist:shared-name-1",
+            name = "Shared Name",
+            creditedName = "Ｓｈａｒｅｄ Name",
+        )
+        val otherPerformer = performer.copy(
+            identityKey = "artist:shared-name-2",
+            creditedName = "Shared Name",
+        )
+        val album = AlbumMetadata(
+            identityKey = "release:original",
+            title = "Collection",
+            releaseYear = 2001,
+            artists = listOf(compiler),
+            tags = AlbumTags.Unknown,
+            replayGain = ReplayGain.Unknown,
+        )
+        val secondDisc = library.indexTrack(
+            metadata("02.flac").copy(
+                albumPlacement = placement(album = album, discNumber = 2, trackNumber = 1),
+                artists = listOf(otherPerformer, performer),
+            )
+        )
+        val firstDisc = library.indexTrack(
+            metadata("01.flac").copy(
+                albumPlacement = placement(album = album, discNumber = 1, trackNumber = 8),
+                artists = listOf(performer),
+            )
+        )
+        library.indexTrack(
+            metadata("edition.flac").copy(
+                albumPlacement = placement(
+                    album = album.copy(identityKey = "release:second-pressing"),
+                    discNumber = 1,
+                    trackNumber = 1,
+                ),
+                artists = listOf(otherPerformer),
+            )
+        )
+
+        val albums = library.observeAlbums().first()
+        assertEquals(2, albums.size)
+        val original = albums.single { it.identityKey == "release:original" }
+        assertEquals(listOf(firstDisc, secondDisc), library.observeAlbumTracks(original.id).first().map { it.id })
+        val credits = library.observeTrackArtists(secondDisc).first()
+        assertEquals(listOf("Shared Name", "Ｓｈａｒｅｄ Name"), credits.map { it.creditedName })
+        assertNotEquals(credits[0].artistId, credits[1].artistId)
+        val albumArtist = library.observeAlbumArtists(original.id).first().single()
+        assertEquals("Various Artists", albumArtist.creditedName)
+        assertTrue(library.observeArtistTracks(albumArtist.artistId).first().isEmpty())
+        assertEquals(albums, library.observeAlbumsByAlbumArtist(albumArtist.artistId).first())
+        assertEquals(listOf(original), library.observeAlbumsByTrackArtist(credits[1].artistId).first())
+        assertEquals(3, library.observeArtists().first().size)
+
+        assertTrue(library.removeAudioFile(uri = "content://library/document/01.flac"))
+        assertEquals(listOf(secondDisc), library.observeAlbumTracks(original.id).first().map { it.id })
+        assertTrue(library.removeAudioFile(uri = "content://library/document/02.flac"))
+        assertTrue(library.observeAlbumTracks(original.id).first().isEmpty())
+        assertTrue(library.observeTrackArtists(secondDisc).first().isEmpty())
+        assertEquals(listOf("release:second-pressing"), library.observeAlbums().first().map { it.identityKey })
+        assertEquals(2, library.observeArtists().first().size)
+    }
+
+    @Test
+    fun preservesTrackIdForReindexAndKeepsSegmentsAndGenresIndependent() = runBlocking {
+        val first = metadata("sheet.flac").copy(
+            genres = listOf(" Jazz ", "JAZZ", "Live").map { GenreMetadata(name = it, details = GenreDetails.Unknown) },
+        )
+        val second = first.copy(title = "Part two", startPositionMillis = 23_500, genres = emptyList())
+        val firstWrite = async { library.indexTrack(first) }
+        val repeatedWrite = async { library.indexTrack(first) }
+        val firstId = firstWrite.await()
+        assertEquals(firstId, repeatedWrite.await())
+        val secondId = library.indexTrack(second)
+        assertNotEquals(firstId, secondId)
+        assertEquals(4, firstId.version())
+
+        database.openHelper.writableDatabase.execSQL("UPDATE tracks SET addedAtEpochMillis = 1")
+        val firstPage = library.getTracks(after = null, limit = 1).single()
+        val nextPage = library.getTracks(after = firstPage.cursor(), limit = 1).single()
+        assertEquals(setOf(firstId, secondId), setOf(firstPage.id, nextPage.id))
+        assertTrue(library.getTracks(after = nextPage.cursor(), limit = 1).isEmpty())
+
+        val genres = library.observeGenres().first()
+        assertEquals(setOf("jazz", "live"), genres.map { it.normalizedName }.toSet())
+        assertEquals(listOf(firstId), library.observeGenreTracks(genres.first().id).first().map { it.id })
+
+        assertEquals(firstId, library.indexTrack(first.copy(title = "Updated", genres = emptyList())))
+        assertTrue(library.observeGenres().first().isEmpty())
+        assertEquals(1L, library.getTrack(firstId)?.addedAtEpochMillis)
+        assertEquals(setOf("Updated", "Part two"), library.getTracks(after = null, limit = 10).map { it.title }.toSet())
+        assertTrue(library.removeAudioFile(first.audioUri))
+        assertFalse(library.removeAudioFile(first.audioUri))
+        assertTrue(library.getTracks(after = null, limit = 10).isEmpty())
+    }
+
+    @Test
+    fun failedCreditUpdateRollsBackTrackAndExistingCredits() = runBlocking {
+        val artist = credit(identityKey = "artist:one", name = "Artist One", creditedName = "Artist One")
+        val track = metadata("song.flac").copy(artists = listOf(artist))
+        val trackId = library.indexTrack(track)
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_credit BEFORE INSERT ON track_artists
+            WHEN NEW.creditedName = 'Reject this credit'
+            BEGIN SELECT RAISE(ABORT, 'Rejected test credit'); END
+            """.trimIndent()
+        )
+
+        try {
+            library.indexTrack(
+                track.copy(title = "Updated title", artists = listOf(artist.copy(creditedName = "Reject this credit")))
+            )
+            fail("The database should reject the new credit")
+        } catch (_: SQLiteConstraintException) {
+            assertEquals(track.title, library.getTracks(after = null, limit = 1).single().title)
+            assertEquals("Artist One", library.observeTrackArtists(trackId).first().single().creditedName)
+        }
+    }
+
+    @Test
+    fun savesRichMetadataAndPreservesUserStateWhenReindexing() = runBlocking {
+        val composer = credit(
+            identityKey = "artist:composer",
+            name = "Example Composer",
+            creditedName = "E. Composer",
+        ).copy(
+            role = ArtistCreditRole.COMPOSER,
+            instrument = "piano",
+            joinPhrase = " feat. ",
+            details = ArtistDetails.Unknown.copy(countryCode = "JP", wikidataId = "Q1234"),
+        )
+        val album = AlbumMetadata(
+            identityKey = "release:limited",
+            title = "Limited Release",
+            releaseYear = 2025,
+            artists = listOf(composer),
+            tags = AlbumTags.Unknown.copy(
+                edition = "Anniversary",
+                releaseDate = "2025-05",
+                catalogNumber = "LIB-25",
+                barcode = "0012345678905",
+                discTotal = 2,
+            ),
+            replayGain = ReplayGain.Unknown.copy(hasGain = true, gainDb = -5.5),
+        )
+        val input = metadata("performance.flac").copy(
+            albumPlacement = placement(album = album, discNumber = 2, trackNumber = 1)
+                .copy(printedTrackNumber = "B1", discTitle = "Live"),
+            fileDetails = AudioFileDetails.Unknown.copy(
+                containerFormat = "flac",
+                mimeType = "audio/flac",
+                sizeBytes = 25_000_000L,
+                tagFormat = "Vorbis Comment",
+            ),
+            audioFormat = AudioFormat.Unknown.copy(
+                codecName = "flac",
+                compression = AudioCompression.LOSSLESS,
+                sampleRateHz = 96_000,
+                channelCount = 2,
+                bitsPerSample = 24,
+            ),
+            tags = TrackTags.Unknown.copy(
+                isrc = "USABC2500001",
+                workTitle = "Suite",
+                movementTitle = "Adagio",
+                explicitContent = TagState.NO,
+                synchronizedLyrics = "[00:02.00]Example",
+            ),
+            replayGain = ReplayGain.Unknown.copy(hasGain = true, hasPeak = true),
+            artists = listOf(composer),
+            genres = listOf(
+                GenreMetadata(name = "Classical", details = GenreDetails.Unknown.copy(wikidataId = "Q9730"))
+            ),
+            rawTags = listOf(
+                TrackTagValue(namespace = "VORBIS", name = "LABEL", value = "One"),
+                TrackTagValue(namespace = "VORBIS", name = "LABEL", value = "Two"),
+            ),
+        )
+        val trackId = library.indexTrack(input)
+        val track = requireNotNull(library.getTrack(trackId))
+        assertEquals(96_000, track.sampleRateHz)
+        assertEquals(24, track.bitsPerSample)
+        assertEquals(AudioCompression.LOSSLESS, track.compression)
+        assertEquals("Adagio", track.movementTitle)
+        assertEquals("[00:02.00]Example", track.synchronizedLyrics)
+        assertEquals(TagState.NO, track.explicitContent)
+        assertTrue(track.hasReplayGain)
+        assertEquals(0.0, track.replayGainDb, 0.0)
+        assertTrue(track.hasReplayGainPeak)
+        assertEquals(0.0, track.replayGainPeak, 0.0)
+        assertEquals(25_000_000L, library.getAudioFile(track.audioFileId)?.sizeBytes)
+        assertEquals("B1", library.getAlbumPlacement(trackId)?.printedTrackNumber)
+        val storedAlbum = library.observeAlbums().first().single()
+        assertEquals("0012345678905", storedAlbum.barcode)
+        assertEquals(-5.5, storedAlbum.replayGainDb, 0.0)
+        assertTrue(library.observeAlbumsByAlbumArtist(library.observeArtists().first().single().id).first().isEmpty())
+        assertEquals(ArtistCreditRole.COMPOSER, library.observeTrackArtists(trackId).first().single().role)
+        assertEquals(" feat. ", library.observeTrackArtists(trackId).first().single().joinPhrase)
+        assertEquals(listOf("One", "Two"), library.observeTrackTags(trackId).first().map { it.value })
+
+        val state = TrackUserState(
+            trackId = trackId,
+            isFavorite = true,
+            rating = 90,
+            playCount = 12,
+            skipCount = 3,
+            cumulativePlayedMillis = 288_000,
+            firstPlayedAtEpochMillis = 1_735_689_600_000,
+            lastPlayedAtEpochMillis = 1_735_690_100_000,
+            lastSkippedAtEpochMillis = 0,
+            resumePositionMillis = 5_000,
+            notes = "User notes",
+        )
+        library.saveTrackUserState(state)
+        val secondStreamId = library.indexTrack(
+            input.copy(sourceStreamIndex = 1, fileDetails = AudioFileDetails.Unknown)
+        )
+        assertNotEquals(trackId, secondStreamId)
+        assertEquals(track.audioFileId, library.getTrack(secondStreamId)?.audioFileId)
+        assertEquals(25_000_000L, library.getAudioFile(track.audioFileId)?.sizeBytes)
+        assertEquals(trackId, library.indexTrack(input.copy(title = "Retagged", rawTags = emptyList())))
+        assertEquals(state, library.observeTrackUserState(trackId).first())
+        assertTrue(library.observeTrackTags(trackId).first().isEmpty())
+        assertEquals(listOf("One", "Two"), library.observeTrackTags(secondStreamId).first().map { it.value })
+
+        database.openHelper.readableDatabase.query("SELECT typeof(id), length(id), typeof(audioFileId) FROM tracks").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("blob", it.getString(0))
+            assertEquals(16, it.getInt(1))
+            assertEquals("blob", it.getString(2))
+        }
+    }
+
+    private fun credit(identityKey: String, name: String, creditedName: String) = ArtistCredit(
+        identityKey = identityKey,
+        name = name,
+        creditedName = creditedName,
+        role = ArtistCreditRole.PRIMARY,
+        instrument = "",
+        joinPhrase = "",
+        details = ArtistDetails.Unknown,
+    )
+
+    private fun placement(album: AlbumMetadata, discNumber: Int, trackNumber: Int) = TrackAlbumPlacement(
+        album = album,
+        discNumber = discNumber,
+        trackNumber = trackNumber,
+        printedTrackNumber = "",
+        discTitle = "",
+    )
+
+    private fun metadata(fileName: String) = TrackMetadata(
+        audioUri = "content://library/document/$fileName",
+        title = fileName,
+        sourceStreamIndex = 0,
+        startPositionMillis = 0,
+        durationMillis = 45_000,
+        fileDetails = AudioFileDetails.Unknown,
+        audioFormat = AudioFormat.Unknown,
+        tags = TrackTags.Unknown,
+        replayGain = ReplayGain.Unknown,
+        albumPlacement = null,
+        artists = emptyList(),
+        genres = emptyList(),
+        rawTags = emptyList(),
+    )
+}

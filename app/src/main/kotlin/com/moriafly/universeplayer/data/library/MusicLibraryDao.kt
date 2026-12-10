@@ -1,0 +1,247 @@
+package com.moriafly.universeplayer.data.library
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Upsert
+import com.moriafly.universeplayer.data.entity.Album
+import com.moriafly.universeplayer.data.entity.AlbumArtist
+import com.moriafly.universeplayer.data.entity.AlbumTrack
+import com.moriafly.universeplayer.data.entity.Artist
+import com.moriafly.universeplayer.data.entity.AudioFile
+import com.moriafly.universeplayer.data.entity.Genre
+import com.moriafly.universeplayer.data.entity.Track
+import com.moriafly.universeplayer.data.entity.TrackArtist
+import com.moriafly.universeplayer.data.entity.TrackGenre
+import com.moriafly.universeplayer.data.entity.TrackTag
+import com.moriafly.universeplayer.data.entity.TrackUserState
+import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+private const val TRACK_WITH_FILE = """
+    SELECT tracks.id, tracks.title, audio_files.uri, tracks.sourceStreamIndex,
+        tracks.startPositionMillis, tracks.durationMillis, tracks.addedAtEpochMillis
+    FROM tracks
+    JOIN audio_files ON audio_files.id = tracks.audioFileId
+"""
+
+internal data class LibraryTrack(
+    val id: UUID,
+    val title: String,
+    val uri: String,
+    val sourceStreamIndex: Int,
+    val startPositionMillis: Long,
+    val durationMillis: Long,
+    val addedAtEpochMillis: Long,
+) {
+    fun cursor() = TrackCursor(trackId = id, addedAtEpochMillis = addedAtEpochMillis)
+}
+
+internal data class TrackCursor(
+    val trackId: UUID,
+    val addedAtEpochMillis: Long,
+)
+
+internal data class LibraryArtistCredit(
+    val artistId: UUID,
+    val creditedName: String,
+    val role: ArtistCreditRole,
+    val instrument: String,
+    val joinPhrase: String,
+)
+
+@Dao
+internal interface MusicLibraryDao {
+    @Query("$TRACK_WITH_FILE ORDER BY tracks.addedAtEpochMillis, tracks.id LIMIT :limit")
+    suspend fun getTracks(limit: Int): List<LibraryTrack>
+
+    @Query(
+        """
+        $TRACK_WITH_FILE
+        WHERE (tracks.addedAtEpochMillis, tracks.id) > (:addedAtEpochMillis, :trackId)
+        ORDER BY tracks.addedAtEpochMillis, tracks.id
+        LIMIT :limit
+        """
+    )
+    suspend fun getTracksAfter(addedAtEpochMillis: Long, trackId: UUID, limit: Int): List<LibraryTrack>
+
+    @Query("SELECT * FROM tracks WHERE id = :trackId")
+    suspend fun getTrack(trackId: UUID): Track?
+
+    @Query("SELECT * FROM audio_files WHERE id = :audioFileId")
+    suspend fun getAudioFile(audioFileId: UUID): AudioFile?
+
+    @Query("SELECT * FROM album_tracks WHERE trackId = :trackId")
+    suspend fun getAlbumPlacement(trackId: UUID): AlbumTrack?
+
+    @Query(
+        """
+        SELECT albums.* FROM albums
+        WHERE EXISTS (SELECT 1 FROM album_tracks WHERE albumId = albums.id)
+        ORDER BY title COLLATE NOCASE, id
+        """
+    )
+    fun observeAlbums(): Flow<List<Album>>
+
+    @Query(
+        """
+        SELECT artists.* FROM artists
+        WHERE EXISTS (SELECT 1 FROM track_artists WHERE artistId = artists.id)
+            OR EXISTS (
+                SELECT 1 FROM album_artists
+                JOIN album_tracks USING (albumId)
+                WHERE artistId = artists.id
+            )
+        ORDER BY name COLLATE NOCASE, id
+        """
+    )
+    fun observeArtists(): Flow<List<Artist>>
+
+    @Query(
+        """
+        SELECT genres.* FROM genres
+        WHERE EXISTS (SELECT 1 FROM track_genres WHERE genreId = genres.id)
+        ORDER BY name COLLATE NOCASE, id
+        """
+    )
+    fun observeGenres(): Flow<List<Genre>>
+
+    @Query(
+        """
+        $TRACK_WITH_FILE
+        JOIN album_tracks ON album_tracks.trackId = tracks.id
+        WHERE album_tracks.albumId = :albumId
+        ORDER BY album_tracks.discNumber, album_tracks.trackNumber, album_tracks.trackId
+        """
+    )
+    fun observeAlbumTracks(albumId: UUID): Flow<List<LibraryTrack>>
+
+    @Query(
+        """
+        SELECT albums.* FROM albums
+        WHERE albums.id IN (
+            SELECT albumId FROM album_artists WHERE artistId = :artistId AND role IN ('PRIMARY', 'FEATURED')
+        )
+          AND EXISTS (SELECT 1 FROM album_tracks WHERE albumId = albums.id)
+        ORDER BY title COLLATE NOCASE, id
+        """
+    )
+    fun observeAlbumsByAlbumArtist(artistId: UUID): Flow<List<Album>>
+
+    @Query(
+        """
+        SELECT albums.* FROM albums
+        WHERE albums.id IN (
+            SELECT album_tracks.albumId FROM track_artists
+            JOIN album_tracks USING (trackId)
+            WHERE track_artists.artistId = :artistId
+        )
+        ORDER BY title COLLATE NOCASE, id
+        """
+    )
+    fun observeAlbumsByTrackArtist(artistId: UUID): Flow<List<Album>>
+
+    @Query(
+        """
+        $TRACK_WITH_FILE
+        WHERE tracks.id IN (SELECT trackId FROM track_artists WHERE artistId = :artistId)
+        ORDER BY tracks.addedAtEpochMillis, tracks.id
+        """
+    )
+    fun observeArtistTracks(artistId: UUID): Flow<List<LibraryTrack>>
+
+    @Query(
+        """
+        $TRACK_WITH_FILE
+        JOIN track_genres ON track_genres.trackId = tracks.id
+        WHERE track_genres.genreId = :genreId
+        ORDER BY tracks.addedAtEpochMillis, tracks.id
+        """
+    )
+    fun observeGenreTracks(genreId: UUID): Flow<List<LibraryTrack>>
+
+    @Query("SELECT artistId, creditedName, role, instrument, joinPhrase FROM track_artists WHERE trackId = :trackId ORDER BY position")
+    fun observeTrackArtists(trackId: UUID): Flow<List<LibraryArtistCredit>>
+
+    @Query("SELECT artistId, creditedName, role, instrument, joinPhrase FROM album_artists WHERE albumId = :albumId ORDER BY position")
+    fun observeAlbumArtists(albumId: UUID): Flow<List<LibraryArtistCredit>>
+
+    @Query("SELECT * FROM track_tags WHERE trackId = :trackId ORDER BY position")
+    fun observeTrackTags(trackId: UUID): Flow<List<TrackTag>>
+
+    @Query("SELECT * FROM track_user_state WHERE trackId = :trackId")
+    fun observeTrackUserState(trackId: UUID): Flow<TrackUserState?>
+
+    @Query("SELECT * FROM audio_files WHERE uri = :uri")
+    suspend fun findAudioFile(uri: String): AudioFile?
+
+    @Query(
+        """
+        SELECT id AS trackId, addedAtEpochMillis FROM tracks
+        WHERE audioFileId = :audioFileId AND sourceStreamIndex = :sourceStreamIndex
+            AND startPositionMillis = :startPositionMillis
+        """
+    )
+    suspend fun findTrackCursor(audioFileId: UUID, sourceStreamIndex: Int, startPositionMillis: Long): TrackCursor?
+
+    @Query("SELECT id FROM albums WHERE identityKey = :identityKey")
+    suspend fun findAlbumId(identityKey: String): UUID?
+
+    @Query("SELECT * FROM artists WHERE identityKey = :identityKey")
+    suspend fun findArtist(identityKey: String): Artist?
+
+    @Query("SELECT * FROM genres WHERE normalizedName = :normalizedName")
+    suspend fun findGenre(normalizedName: String): Genre?
+
+    @Upsert
+    suspend fun upsertAudioFile(audioFile: AudioFile)
+
+    @Upsert
+    suspend fun upsertTrack(track: Track)
+
+    @Upsert
+    suspend fun upsertAlbum(album: Album)
+
+    @Upsert
+    suspend fun upsertArtist(artist: Artist)
+
+    @Upsert
+    suspend fun upsertGenre(genre: Genre)
+
+    @Upsert
+    suspend fun upsertAlbumTrack(albumTrack: AlbumTrack)
+
+    @Upsert
+    suspend fun upsertTrackUserState(state: TrackUserState)
+
+    @Insert
+    suspend fun insertTrackArtists(trackArtists: List<TrackArtist>)
+
+    @Insert
+    suspend fun insertAlbumArtists(albumArtists: List<AlbumArtist>)
+
+    @Insert
+    suspend fun insertTrackGenres(trackGenres: List<TrackGenre>)
+
+    @Insert
+    suspend fun insertTrackTags(trackTags: List<TrackTag>)
+
+    @Query("DELETE FROM album_tracks WHERE trackId = :trackId")
+    suspend fun deleteAlbumTrack(trackId: UUID)
+
+    @Query("DELETE FROM track_artists WHERE trackId = :trackId")
+    suspend fun deleteTrackArtists(trackId: UUID)
+
+    @Query("DELETE FROM album_artists WHERE albumId = :albumId")
+    suspend fun deleteAlbumArtists(albumId: UUID)
+
+    @Query("DELETE FROM track_genres WHERE trackId = :trackId")
+    suspend fun deleteTrackGenres(trackId: UUID)
+
+    @Query("DELETE FROM track_tags WHERE trackId = :trackId")
+    suspend fun deleteTrackTags(trackId: UUID)
+
+    @Query("DELETE FROM audio_files WHERE uri = :uri")
+    suspend fun deleteAudioFile(uri: String): Int
+}

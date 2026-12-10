@@ -1,0 +1,11 @@
+[package]
+name = "universe-player-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.4.1"
