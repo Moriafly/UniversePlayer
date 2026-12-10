@@ -48,13 +48,18 @@ cd "$work_dir/objects"
   --extra-ldflags="--target=$target$api_level" \
   --disable-all --disable-autodetect --disable-network --disable-x86asm \
   --enable-static --disable-shared --enable-pic --enable-small \
-  --enable-version3 --enable-avformat --enable-avcodec --enable-avutil \
+  --enable-version3 --enable-avformat --enable-avcodec --enable-avutil --enable-swresample \
   --enable-protocol=fd \
-  --enable-demuxer=aac,ac3,aiff,ape,caf,dsf,flac,matroska,mov,mp3,mpegts,ogg,tta,wav,wv \
+  --enable-demuxer=aac,ac3,eac3,aiff,ape,caf,dsf,flac,iff,matroska,mov,mp3,mpegts,ogg,tta,wav,wv \
   --enable-parser=aac,ac3,flac,mpegaudio,opus,vorbis \
-  --enable-decoder=aac,ac3,alac,flac,mp3,opus,pcm_s16le,vorbis
+  --enable-decoder=aac,ac3,eac3,alac,ape,flac,mp3float,opus,vorbis,tta,wavpack \
+  --enable-decoder=dsd_lsbf,dsd_lsbf_planar,dsd_msbf,dsd_msbf_planar,dst \
+  --enable-decoder=pcm_alaw,pcm_mulaw,pcm_u8,pcm_s8,pcm_s16le,pcm_s16be,pcm_s16le_planar \
+  --enable-decoder=pcm_s24le,pcm_s24be,pcm_s24le_planar,pcm_s32le,pcm_s32be,pcm_s32le_planar \
+  --enable-decoder=pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be
 
 make -j "${FFMPEG_JOBS:-4}"
-for library in avformat avcodec avutil; do
+make install-headers "INCDIR=$output_dir/include" "PKGCONFIGDIR=$work_dir/objects/pkgconfig"
+for library in avformat avcodec swresample avutil; do
   cp "lib$library/lib$library.a" "$output_dir/"
 done

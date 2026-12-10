@@ -4,9 +4,20 @@
     <string name="no_audio_selected">选择要播放的音频文件</string>
     <string name="play">播放</string>
     <string name="pause">暂停</string>
-    <string name="audio_detected">已识别音频流</string>
-    <string name="audio_probe_failed">未能识别音频流</string>
     <string name="playback_failed">无法播放此文件</string>
+    <string name="dsd_output">DSD 输出</string>
+    <string name="output_d2p">DSD 转 PCM（D2P）</string>
+    <string name="output_native_dsd">原生 DSD</string>
+    <string name="playback_format_pcm">%1$s · %2$,d Hz · %3$d 声道</string>
+    <string name="playback_format_dsd">%1$s · %2$,d bit/s／声道 · %3$d 声道</string>
+    <string name="system_output_failed">无法通过 Android 系统输出播放</string>
+    <string name="audio_focus_failed">音频输出正被其他应用占用</string>
+    <string name="usb_dac_missing">此 DSD 输出需要连接 USB DAC</string>
+    <string name="usb_dac_multiple">请只连接一台 USB DAC</string>
+    <string name="usb_dac_permission_denied">未获得 USB DAC 访问权限</string>
+    <string name="usb_dac_format_failed">USB DAC 无法按所选 DSD 格式启动</string>
+    <string name="usb_dac_stream_failed">USB DAC 播放意外停止</string>
+    <string name="usb_dac_disconnected">USB DAC 已断开</string>
     <string name="recent_audio_unavailable">上次打开的文件已不可用</string>
     <string name="recent_audio_save_failed">无法保存最近播放文件</string>
 </resources>

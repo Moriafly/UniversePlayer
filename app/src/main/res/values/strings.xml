@@ -5,9 +5,22 @@
     <string name="no_audio_selected">Choose an audio file to play</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
-    <string name="audio_detected">Audio stream detected</string>
-    <string name="audio_probe_failed">Unable to identify an audio stream</string>
     <string name="playback_failed">Unable to play this file</string>
+    <string name="dsd_output">DSD output</string>
+    <string name="output_pcm" translatable="false">PCM</string>
+    <string name="output_d2p">DSD to PCM (D2P)</string>
+    <string name="output_dop" translatable="false">DoP</string>
+    <string name="output_native_dsd">Native DSD</string>
+    <string name="playback_format_pcm">%1$s · %2$,d Hz · %3$d ch</string>
+    <string name="playback_format_dsd">%1$s · %2$,d bit/s per channel · %3$d ch</string>
+    <string name="system_output_failed">Unable to play through Android audio output</string>
+    <string name="audio_focus_failed">Audio output is in use by another app</string>
+    <string name="usb_dac_missing">Connect a USB DAC for this DSD output</string>
+    <string name="usb_dac_multiple">Leave one USB DAC connected</string>
+    <string name="usb_dac_permission_denied">USB DAC permission was denied</string>
+    <string name="usb_dac_format_failed">The USB DAC could not start in the selected DSD format</string>
+    <string name="usb_dac_stream_failed">USB DAC playback stopped unexpectedly</string>
+    <string name="usb_dac_disconnected">USB DAC disconnected</string>
     <string name="recent_audio_unavailable">The last file is unavailable</string>
     <string name="recent_audio_save_failed">Unable to save this file to recent playback</string>
 </resources>

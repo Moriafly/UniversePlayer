@@ -1,0 +1,10 @@
+package com.moriafly.universeplayer.playback
+
+import java.nio.ByteBuffer
+
+internal interface AudioOutput {
+    fun setPlaying(playing: Boolean)
+    fun write(buffer: ByteBuffer): Int
+    fun drain(): Boolean
+    suspend fun close()
+}

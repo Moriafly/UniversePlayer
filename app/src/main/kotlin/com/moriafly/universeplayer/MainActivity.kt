@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             PlayerScreen(
                 viewModel = playerViewModel,
-                onOpenAudio = { openAudio.launch(arrayOf("audio/*")) },
+                onOpenAudio = { openAudio.launch(arrayOf("*/*")) },
             )
         }
     }

@@ -7,14 +7,11 @@ import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import com.moriafly.universeplayer.R
-import com.moriafly.universeplayer.audio.NativeAudioProbe
 import com.moriafly.universeplayer.data.playback.RecentAudioRepository
+import com.moriafly.universeplayer.playback.AudioPlayer
+import com.moriafly.universeplayer.playback.DsdOutput
+import com.moriafly.universeplayer.playback.PlaybackPhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,34 +24,20 @@ internal class PlayerViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
     private val resolver = application.contentResolver
-    private val player = ExoPlayer.Builder(application).build().apply {
-        setAudioAttributes(AudioAttributes.DEFAULT, true)
-        setHandleAudioBecomingNoisy(true)
-        trackSelectionParameters = trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-            .build()
-    }
+    private val player = AudioPlayer(application)
 
     private val _uiState = MutableStateFlow<PlayerUiState>(PlayerUiState.Loading)
     val uiState = _uiState.asStateFlow()
     private var openAudioJob: Job? = null
 
     init {
-        player.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) {
+        viewModelScope.launch {
+            player.state.collect { playback ->
                 _uiState.update { state ->
-                    if (state is PlayerUiState.Ready) {
-                        state.copy(
-                            playWhenReady = player.playWhenReady && player.playerError == null &&
-                                player.playbackState != Player.STATE_ENDED,
-                            playbackFailed = player.playerError != null,
-                        )
-                    } else {
-                        state
-                    }
+                    if (state is PlayerUiState.Ready) state.copy(playback = playback) else state
                 }
             }
-        })
+        }
         openAudioJob = viewModelScope.launch {
             val recent = try {
                 RecentAudioRepository.get(getApplication())
@@ -68,7 +51,6 @@ internal class PlayerViewModel(
                 val uri = recent.uri.toUri()
                 if (RecentAudioRepository.hasReadGrant(context = getApplication(), uri = uri)) {
                     prepare(uri = uri, displayName = recent.displayName)
-                    probeAudio(uri)
                 } else {
                     _uiState.value = emptyState(R.string.recent_audio_unavailable)
                 }
@@ -82,53 +64,43 @@ internal class PlayerViewModel(
             val displayName = withContext(Dispatchers.IO) { queryDisplayName(uri) }
             prepare(uri = uri, displayName = displayName)
             saveRecentAudio(uri = uri, displayName = displayName)
-            probeAudio(uri)
         }
     }
 
     fun togglePlayback() {
-        when {
-            player.playbackState == Player.STATE_ENDED -> {
-                player.seekToDefaultPosition()
-                player.play()
-            }
-            player.playWhenReady && player.playerError == null -> player.pause()
-            else -> {
-                if (player.playerError != null) {
-                    player.prepare()
-                }
-                player.play()
-            }
+        val state = _uiState.value as? PlayerUiState.Ready ?: return
+        when (player.state.value.phase) {
+            PlaybackPhase.PREPARING, PlaybackPhase.PLAYING -> player.pause()
+            else -> player.play(state.dsdOutput)
+        }
+    }
+
+    fun setDsdOutput(output: DsdOutput) {
+        val state = _uiState.value as? PlayerUiState.Ready ?: return
+        if (state.dsdOutput == output) return
+        player.stop()
+        _uiState.update { current ->
+            (current as PlayerUiState.Ready).copy(playback = player.state.value, dsdOutput = output)
         }
     }
 
     fun pause() = player.pause()
 
     override fun onCleared() {
-        player.release()
+        player.close()
     }
 
     private fun prepare(uri: Uri, displayName: String) {
-        player.pause()
+        player.load(uri)
+        val previous = _uiState.value as? PlayerUiState.Ready
         _uiState.value = PlayerUiState.Ready(
             displayName = displayName,
-            playWhenReady = false,
-            playbackFailed = false,
-            audioDetected = null,
+            playback = player.state.value,
+            dsdOutput = previous?.dsdOutput ?: DsdOutput.D2P,
             message = null,
         )
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
     }
 
-    private suspend fun probeAudio(uri: Uri) {
-        val audioDetected = withContext(Dispatchers.IO) {
-            NativeAudioProbe.detect(contentResolver = resolver, uri = uri)
-        }
-        _uiState.update { state ->
-            (state as PlayerUiState.Ready).copy(audioDetected = audioDetected)
-        }
-    }
 
     private suspend fun saveRecentAudio(uri: Uri, displayName: String) {
         try {
@@ -165,9 +137,8 @@ internal class PlayerViewModel(
 
     private fun emptyState(message: Int? = null) = PlayerUiState.Ready(
         displayName = null,
-        playWhenReady = false,
-        playbackFailed = false,
-        audioDetected = null,
+        playback = player.state.value,
+        dsdOutput = DsdOutput.D2P,
         message = message,
     )
 }

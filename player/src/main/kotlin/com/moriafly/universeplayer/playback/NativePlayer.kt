@@ -1,0 +1,42 @@
+package com.moriafly.universeplayer.playback
+
+import java.nio.ByteBuffer
+
+internal object NativePlayer {
+    init {
+        System.loadLibrary("universe_player_core")
+    }
+
+    external fun openDecoder(fd: Int, rawDsd: Boolean, format: IntArray): Long
+    external fun readDecoder(handle: Long, buffer: ByteBuffer): Int
+    external fun closeDecoder(handle: Long)
+
+    external fun usbPreflight(
+        fd: Int,
+        identity: IntArray,
+        product: String,
+        manufacturer: String,
+        device: String,
+        claimed: IntArray,
+    ): IntArray
+
+    external fun openUsb(
+        fd: Int,
+        identity: IntArray,
+        product: String,
+        manufacturer: String,
+        device: String,
+        configuration: Int,
+        claimed: IntArray,
+        unavailable: IntArray,
+        bitRate: Int,
+        channels: Int,
+        dop: Boolean,
+    ): Long
+
+    external fun writeUsb(handle: Long, buffer: ByteBuffer, offset: Int, size: Int): Int
+    external fun setUsbPlaying(handle: Long, playing: Boolean)
+    external fun drainUsb(handle: Long): Boolean
+    external fun closeUsb(handle: Long)
+    external fun usbRetired(fd: Int): Boolean
+}

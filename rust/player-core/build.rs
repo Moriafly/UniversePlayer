@@ -6,12 +6,19 @@ fn main() {
     }
 
     println!("cargo:rerun-if-env-changed=FFMPEG_LIB_DIR");
+    println!("cargo:rerun-if-changed=src/decoder.c");
     let directory = PathBuf::from(env::var_os("FFMPEG_LIB_DIR").expect("Set FFMPEG_LIB_DIR"));
+    cc::Build::new()
+        .file("src/decoder.c")
+        .include(directory.join("include"))
+        .compile("player_decoder");
     println!("cargo:rustc-link-search=native={}", directory.display());
-    for library in ["libavformat.a", "libavcodec.a", "libavutil.a"] {
+    for library in ["avformat", "avcodec", "swresample", "avutil"] {
         println!(
             "cargo:rerun-if-changed={}",
-            directory.join(library).display()
+            directory.join(format!("lib{library}.a")).display()
         );
+        println!("cargo:rustc-link-lib=static={library}");
     }
+    println!("cargo:rustc-link-lib=m");
 }

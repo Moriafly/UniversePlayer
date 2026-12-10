@@ -1,71 +1,234 @@
 #![cfg(target_os = "android")]
 
-use jni_sys::{JNIEnv, jboolean, jint, jobject};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
+mod decoder;
+mod usb;
 
-const AVMEDIA_TYPE_AUDIO: c_int = 1;
+use decoder::Decoder;
+use jni::JNIEnv;
+use jni::objects::{JByteBuffer, JIntArray, JObject, JString};
+use jni::sys::{jboolean, jint, jintArray, jlong};
+use std::error::Error;
+use std::slice;
+use usb::UsbOutput;
+use usbdac_core::{Dac, DeviceInfo};
 
-#[link(name = "avformat", kind = "static")]
-#[link(name = "avcodec", kind = "static")]
-#[link(name = "avutil", kind = "static")]
-unsafe extern "C" {
-    fn av_dict_set_int(
-        options: *mut *mut c_void,
-        key: *const c_char,
-        value: i64,
-        flags: c_int,
-    ) -> c_int;
-    fn av_dict_free(options: *mut *mut c_void);
-    fn avformat_open_input(
-        context: *mut *mut c_void,
-        url: *const c_char,
-        format: *const c_void,
-        options: *mut *mut c_void,
-    ) -> c_int;
-    fn avformat_find_stream_info(context: *mut c_void, options: *mut *mut c_void) -> c_int;
-    fn av_find_best_stream(
-        context: *mut c_void,
-        media_type: c_int,
-        wanted_stream: c_int,
-        related_stream: c_int,
-        decoder: *mut *const c_void,
-        flags: c_int,
-    ) -> c_int;
-    fn avformat_close_input(context: *mut *mut c_void);
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn call<T: Default>(mut env: JNIEnv, run: impl FnOnce(&mut JNIEnv) -> Result<T>) -> T {
+    match run(&mut env) {
+        Ok(value) => value,
+        Err(error) => {
+            if !env.exception_check().unwrap_or(true) {
+                let _ = env.throw_new("java/io/IOException", error.to_string());
+            }
+            T::default()
+        }
+    }
 }
 
-fn has_audio_stream(fd: jint) -> bool {
-    if fd < 0 {
-        return false;
-    }
+fn integers(env: &mut JNIEnv, array: &JIntArray) -> Result<Vec<jint>> {
+    let mut values = vec![0; env.get_array_length(array)? as usize];
+    env.get_int_array_region(array, 0, &mut values)?;
+    Ok(values)
+}
 
-    let mut options = null_mut();
-    let mut context = null_mut();
-    // The caller keeps its descriptor open. FFmpeg's fd protocol duplicates it.
-    unsafe {
-        let configured = av_dict_set_int(&mut options, c"fd".as_ptr(), fd.into(), 0) >= 0
-            && av_dict_set_int(&mut options, c"probesize".as_ptr(), 1_048_576, 0) >= 0
-            && av_dict_set_int(&mut options, c"analyzeduration".as_ptr(), 2_000_000, 0) >= 0;
-        let opened = configured
-            && avformat_open_input(&mut context, c"fd:".as_ptr(), null_mut(), &mut options) >= 0;
-        av_dict_free(&mut options);
-        if !opened {
-            return false;
-        }
-
-        avformat_find_stream_info(context, null_mut());
-        let stream = av_find_best_stream(context, AVMEDIA_TYPE_AUDIO, -1, -1, null_mut(), 0);
-        avformat_close_input(&mut context);
-        stream >= 0
-    }
+fn usb_info(
+    env: &mut JNIEnv,
+    identity: &JIntArray,
+    product: &JString,
+    manufacturer: &JString,
+    device: &JString,
+) -> Result<DeviceInfo> {
+    let ids = integers(env, identity)?;
+    let &[vendor_id, product_id] = ids.as_slice() else {
+        return Err("USB identity requires a vendor ID and a product ID".into());
+    };
+    let product: String = env.get_string(product)?.into();
+    let manufacturer: String = env.get_string(manufacturer)?.into();
+    let device: String = env.get_string(device)?.into();
+    Ok(DeviceInfo::new(
+        u16::try_from(vendor_id)?,
+        u16::try_from(product_id)?,
+        product,
+    )
+    .with_manufacturer_name(manufacturer)
+    .with_device_name(device))
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_com_moriafly_universeplayer_audio_NativeAudioProbe_hasAudioStream(
-    _env: *mut JNIEnv,
-    _receiver: jobject,
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openDecoder(
+    env: JNIEnv,
+    _receiver: JObject,
+    fd: jint,
+    raw_dsd: jboolean,
+    info: JIntArray,
+) -> jlong {
+    call(env, |env| {
+        let (decoder, format) = Decoder::open(fd, raw_dsd != 0)?;
+        env.set_int_array_region(&info, 0, &format)?;
+        Ok(Box::into_raw(Box::new(decoder)) as jlong)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_readDecoder(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    buffer: JByteBuffer,
+) -> jint {
+    call(env, |env| {
+        let capacity = env.get_direct_buffer_capacity(&buffer)?;
+        let data = env.get_direct_buffer_address(&buffer)?;
+        // The playback worker owns the handle and direct buffer until JNI returns.
+        let decoder = unsafe { &mut *(handle as *mut Decoder) };
+        decoder.read(unsafe { slice::from_raw_parts_mut(data, capacity) })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_closeDecoder(
+    _env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+) {
+    // This is the only consumer of the Box created by openDecoder.
+    drop(unsafe { Box::from_raw(handle as *mut Decoder) });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_usbPreflight(
+    env: JNIEnv,
+    _receiver: JObject,
+    fd: jint,
+    identity: JIntArray,
+    product: JString,
+    manufacturer: JString,
+    device: JString,
+    claimed: JIntArray,
+) -> jintArray {
+    call(env, |env| {
+        let mut info = usb_info(env, &identity, &product, &manufacturer, &device)?;
+        info.claimed_interfaces = integers(env, &claimed)?
+            .into_iter()
+            .map(u8::try_from)
+            .collect::<std::result::Result<_, _>>()?;
+        let (configuration, feedback) = Dac::feedback_preflight(fd, &info)?;
+        let values: Vec<_> = std::iter::once(configuration)
+            .chain(feedback)
+            .map(jint::from)
+            .collect();
+        let result = env.new_int_array(values.len() as i32)?;
+        env.set_int_array_region(&result, 0, &values)?;
+        Ok(result.into_raw())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openUsb(
+    env: JNIEnv,
+    _receiver: JObject,
+    fd: jint,
+    identity: JIntArray,
+    product: JString,
+    manufacturer: JString,
+    device: JString,
+    configuration: jint,
+    claimed: JIntArray,
+    unavailable: JIntArray,
+    bit_rate: jint,
+    channels: jint,
+    dop: jboolean,
+) -> jlong {
+    call(env, |env| {
+        let mut info = usb_info(env, &identity, &product, &manufacturer, &device)?;
+        info.configuration_id = Some(configuration.try_into()?);
+        info.claimed_interfaces = integers(env, &claimed)?
+            .into_iter()
+            .map(u8::try_from)
+            .collect::<std::result::Result<_, _>>()?;
+        info.unavailable_feedback_interfaces = integers(env, &unavailable)?
+            .into_iter()
+            .map(u8::try_from)
+            .collect::<std::result::Result<_, _>>()?;
+        let output = UsbOutput::open(
+            fd,
+            info,
+            bit_rate.try_into()?,
+            channels.try_into()?,
+            dop != 0,
+        )?;
+        Ok(Box::into_raw(Box::new(output)) as jlong)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_writeUsb(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    buffer: JByteBuffer,
+    offset: jint,
+    size: jint,
+) -> jint {
+    call(env, |env| {
+        let end = offset
+            .checked_add(size)
+            .ok_or("Invalid USB buffer extent")?;
+        let capacity = env.get_direct_buffer_capacity(&buffer)?;
+        if offset < 0 || size < 0 || end as usize > capacity {
+            return Err("USB write exceeds direct buffer".into());
+        }
+        let data = env.get_direct_buffer_address(&buffer)?;
+        let bytes = unsafe { slice::from_raw_parts(data.add(offset as usize), size as usize) };
+        let output = unsafe { &mut *(handle as *mut UsbOutput) };
+        output.write(bytes).and_then(|size| Ok(size.try_into()?))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_setUsbPlaying(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    playing: jboolean,
+) {
+    call(env, |_| {
+        let output = unsafe { &mut *(handle as *mut UsbOutput) };
+        output.set_playing(playing != 0)
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_drainUsb(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+) -> jboolean {
+    call(env, |_| {
+        let output = unsafe { &mut *(handle as *mut UsbOutput) };
+        Ok(output.drain()?.into())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_closeUsb(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+) {
+    call(env, |_| {
+        unsafe { Box::from_raw(handle as *mut UsbOutput) }.close()
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_usbRetired(
+    env: JNIEnv,
+    _receiver: JObject,
     fd: jint,
 ) -> jboolean {
-    has_audio_stream(fd)
+    call(env, |_| {
+        Ok(Dac::await_connection_retirement(fd, std::time::Duration::ZERO)?.into())
+    })
 }

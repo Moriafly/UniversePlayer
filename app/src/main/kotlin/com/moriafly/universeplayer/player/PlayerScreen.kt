@@ -28,10 +28,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.moriafly.salt.ui.Item
 import com.moriafly.salt.ui.ItemArrowType
+import com.moriafly.salt.ui.ItemDropdown
 import com.moriafly.salt.ui.SaltConfigs
 import com.moriafly.salt.ui.SaltTheme
 import com.moriafly.salt.ui.Text
+import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.popup.PopupMenuItem
 import com.moriafly.universeplayer.R
+import com.moriafly.universeplayer.playback.DsdOutput
+import com.moriafly.universeplayer.playback.PlaybackEncoding
+import com.moriafly.universeplayer.playback.PlaybackFailure
+import com.moriafly.universeplayer.playback.PlaybackPhase
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassDimensions
@@ -92,6 +99,7 @@ internal fun PlayerScreen(
                                 state = state,
                                 onOpenAudio = onOpenAudio,
                                 onTogglePlayback = viewModel::togglePlayback,
+                                onDsdOutputChange = viewModel::setDsdOutput,
                             )
                         }
                     }
@@ -101,21 +109,17 @@ internal fun PlayerScreen(
     }
 }
 
+@OptIn(UnstableSaltUiApi::class)
 @Composable
 private fun PlayerControls(
     state: PlayerUiState.Ready,
     onOpenAudio: () -> Unit,
     onTogglePlayback: () -> Unit,
+    onDsdOutputChange: (DsdOutput) -> Unit,
 ) {
     Text(text = state.displayName ?: stringResource(R.string.no_audio_selected))
 
-    val message = when {
-        state.playbackFailed -> R.string.playback_failed
-        state.message != null -> state.message
-        state.audioDetected == true -> R.string.audio_detected
-        state.audioDetected == false -> R.string.audio_probe_failed
-        else -> null
-    }
+    val message = state.playback.failure?.message ?: state.message
     if (message != null) {
         Text(
             text = stringResource(message),
@@ -123,6 +127,24 @@ private fun PlayerControls(
         )
     }
 
+    state.playback.format?.let { format ->
+        Text(
+            text = stringResource(
+                if (format.encoding == PlaybackEncoding.NATIVE_DSD) {
+                    R.string.playback_format_dsd
+                } else {
+                    R.string.playback_format_pcm
+                },
+                stringResource(format.encoding.label),
+                format.outputRate,
+                format.channels,
+            ),
+            color = SaltTheme.colors.subText,
+        )
+    }
+
+    val playRequested = state.playback.phase == PlaybackPhase.PLAYING ||
+        state.playback.phase == PlaybackPhase.PREPARING
     val playbackShape = ContinuousRoundedRectangle(LocalGlassDimensions.current.regularCornerRadius)
     val glassColors = GlasmioTheme.colors
     val glassAppearance = LocalGlassAppearance.current
@@ -147,7 +169,23 @@ private fun PlayerControls(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = stringResource(if (state.playWhenReady) R.string.pause else R.string.play))
+        Text(text = stringResource(if (playRequested) R.string.pause else R.string.play))
+    }
+
+    ItemDropdown(
+        text = stringResource(R.string.dsd_output),
+        value = stringResource(state.dsdOutput.label),
+    ) {
+        for (output in DsdOutput.entries) {
+            PopupMenuItem(
+                text = stringResource(output.label),
+                selected = output == state.dsdOutput,
+                onClick = {
+                    onDsdOutputChange(output)
+                    this.state.dismiss()
+                },
+            )
+        }
     }
 
     Item(
@@ -156,3 +194,31 @@ private fun PlayerControls(
         arrowType = ItemArrowType.Link,
     )
 }
+
+private val DsdOutput.label: Int
+    get() = when (this) {
+        DsdOutput.D2P -> R.string.output_d2p
+        DsdOutput.DOP -> R.string.output_dop
+        DsdOutput.NATIVE -> R.string.output_native_dsd
+    }
+
+private val PlaybackEncoding.label: Int
+    get() = when (this) {
+        PlaybackEncoding.PCM -> R.string.output_pcm
+        PlaybackEncoding.D2P -> R.string.output_d2p
+        PlaybackEncoding.DOP -> R.string.output_dop
+        PlaybackEncoding.NATIVE_DSD -> R.string.output_native_dsd
+    }
+
+private val PlaybackFailure.message: Int
+    get() = when (this) {
+        PlaybackFailure.SOURCE -> R.string.playback_failed
+        PlaybackFailure.SYSTEM_OUTPUT -> R.string.system_output_failed
+        PlaybackFailure.AUDIO_FOCUS -> R.string.audio_focus_failed
+        PlaybackFailure.USB_MISSING -> R.string.usb_dac_missing
+        PlaybackFailure.USB_MULTIPLE -> R.string.usb_dac_multiple
+        PlaybackFailure.USB_PERMISSION -> R.string.usb_dac_permission_denied
+        PlaybackFailure.USB_FORMAT -> R.string.usb_dac_format_failed
+        PlaybackFailure.USB_STREAM -> R.string.usb_dac_stream_failed
+        PlaybackFailure.USB_DISCONNECTED -> R.string.usb_dac_disconnected
+    }
