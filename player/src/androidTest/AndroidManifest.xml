@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.moriafly.universeplayer.playback.StalledAudioProvider"
+            android:authorities="com.moriafly.universeplayer.playback.test.stalled-audio"
+            android:exported="false" />
+    </application>
+</manifest>

@@ -10,6 +10,7 @@ import java.nio.ByteBuffer
 internal class PcmOutput private constructor(
     private val track: AudioTrack,
     private val bytesPerFrame: Int,
+    override val format: PlaybackFormat.Pcm,
 ) : AudioOutput {
     private var bytesWritten = 0L
     private var framesPlayed = 0L
@@ -55,14 +56,17 @@ internal class PcmOutput private constructor(
     }
 
     companion object {
-        fun open(format: PlaybackFormat, attributes: AudioAttributes): PcmOutput {
+        fun open(
+            format: DecodedFormat.Pcm,
+            attributes: AudioAttributes,
+        ): PcmOutput {
             val channelMask = if (format.channels == 1) {
                 AudioFormat.CHANNEL_OUT_MONO
             } else {
                 AudioFormat.CHANNEL_OUT_STEREO
             }
             val encoding = AudioFormat.ENCODING_PCM_FLOAT
-            val minimum = AudioTrack.getMinBufferSize(format.outputRate, channelMask, encoding)
+            val minimum = AudioTrack.getMinBufferSize(format.sampleRateHz, channelMask, encoding)
             if (minimum <= 0) throw IOException("AudioTrack rejected the PCM format ($minimum)")
             val bytesPerFrame = format.channels * Float.SIZE_BYTES
             val track = AudioTrack.Builder()
@@ -70,12 +74,12 @@ internal class PcmOutput private constructor(
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(encoding)
-                        .setSampleRate(format.outputRate)
+                        .setSampleRate(format.sampleRateHz)
                         .setChannelMask(channelMask)
                         .build()
                 )
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(maxOf(minimum, format.outputRate / 20 * bytesPerFrame))
+                .setBufferSizeInBytes(maxOf(minimum, format.sampleRateHz / 20 * bytesPerFrame))
                 .build()
             try {
                 if (track.state != AudioTrack.STATE_INITIALIZED) {
@@ -87,7 +91,15 @@ internal class PcmOutput private constructor(
                 track.release()
                 throw error
             }
-            return PcmOutput(track, bytesPerFrame)
+            return PcmOutput(
+                track = track,
+                bytesPerFrame = bytesPerFrame,
+                format = PlaybackFormat.Pcm(
+                    sampleRateHz = track.sampleRate,
+                    channels = track.channelCount,
+                    fromDsd = format.fromDsd,
+                ),
+            )
         }
     }
 }

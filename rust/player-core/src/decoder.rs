@@ -5,15 +5,15 @@ use std::ptr::{NonNull, null_mut};
 #[repr(C)]
 #[derive(Default)]
 struct Format {
-    source_dsd_bit_rate: c_int,
-    sample_rate: c_int,
+    pcm_sample_rate_hz: c_int,
+    dsd_bit_rate: c_int,
     channels: c_int,
-    raw_dsd: c_int,
 }
 
 unsafe extern "C" {
     fn up_decoder_open(
         fd: c_int,
+        cancel_fd: c_int,
         raw_dsd: c_int,
         decoder: *mut *mut c_void,
         format: *mut Format,
@@ -26,18 +26,19 @@ unsafe extern "C" {
 pub(crate) struct Decoder(NonNull<c_void>);
 
 impl Decoder {
-    pub(crate) fn open(fd: c_int, raw_dsd: bool) -> Result<(Self, [c_int; 4])> {
+    pub(crate) fn open(fd: c_int, cancel_fd: c_int, raw_dsd: bool) -> Result<(Self, [c_int; 3])> {
         let mut decoder = null_mut();
         let mut format = Format::default();
-        check(unsafe { up_decoder_open(fd, raw_dsd.into(), &mut decoder, &mut format) })?;
+        check(unsafe {
+            up_decoder_open(fd, cancel_fd, raw_dsd.into(), &mut decoder, &mut format)
+        })?;
         let decoder = Self(NonNull::new(decoder).ok_or("FFmpeg returned no decoder")?);
         Ok((
             decoder,
             [
-                format.source_dsd_bit_rate,
-                format.sample_rate,
+                format.pcm_sample_rate_hz,
+                format.dsd_bit_rate,
                 format.channels,
-                format.raw_dsd,
             ],
         ))
     }

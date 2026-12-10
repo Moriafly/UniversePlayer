@@ -11,8 +11,9 @@
     <string name="output_d2p">DSD to PCM (D2P)</string>
     <string name="output_dop" translatable="false">DoP</string>
     <string name="output_native_dsd">Native DSD</string>
-    <string name="playback_format_pcm">%1$s · %2$,d Hz · %3$d ch</string>
-    <string name="playback_format_dsd">%1$s · %2$,d bit/s per channel · %3$d ch</string>
+    <string name="playback_sample_rate" translatable="false">%1$,d Hz</string>
+    <string name="playback_dsd_bit_rate">%1$,d bit/s per channel</string>
+    <string name="playback_channels">%1$d ch</string>
     <string name="system_output_failed">Unable to play through Android audio output</string>
     <string name="audio_focus_failed">Audio output is in use by another app</string>
     <string name="usb_dac_missing">Connect a USB DAC for this DSD output</string>

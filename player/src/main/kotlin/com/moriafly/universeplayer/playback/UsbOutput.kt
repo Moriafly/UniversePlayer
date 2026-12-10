@@ -28,6 +28,7 @@ internal class UsbOutput private constructor(
     private val handle: Long,
     private val connection: UsbDeviceConnection,
     private val claimed: List<UsbInterface>,
+    override val format: PlaybackFormat,
 ) : AudioOutput {
     override fun setPlaying(playing: Boolean) {
         NativePlayer.setUsbPlaying(handle, playing)
@@ -55,7 +56,13 @@ internal class UsbOutput private constructor(
     }
 
     companion object {
-        suspend fun open(manager: UsbManager, device: UsbDevice, format: PlaybackFormat): UsbOutput {
+        suspend fun open(
+            manager: UsbManager,
+            device: UsbDevice,
+            source: DecodedFormat.Dsd,
+            dsdOutput: DsdOutput,
+        ): UsbOutput {
+            check(dsdOutput != DsdOutput.D2P)
             val connection = manager.openDevice(device) ?: throw IOException("Unable to open USB DAC")
             val claimed = mutableListOf<UsbInterface>()
             try {
@@ -97,6 +104,7 @@ internal class UsbOutput private constructor(
                         unavailable.add(id)
                     }
                 }
+                val nativeFormat = IntArray(3)
                 val handle = NativePlayer.openUsb(
                     fd = connection.fileDescriptor,
                     identity = identity,
@@ -106,11 +114,29 @@ internal class UsbOutput private constructor(
                     configuration = configurationId,
                     claimed = claimed.map { it.id }.toIntArray(),
                     unavailable = unavailable.toIntArray(),
-                    bitRate = format.sourceDsdBitRate,
-                    channels = format.channels,
-                    dop = format.encoding == PlaybackEncoding.DOP,
+                    bitRate = source.dsdBitRate,
+                    channels = source.channels,
+                    dop = dsdOutput == DsdOutput.DOP,
+                    format = nativeFormat,
                 )
-                return UsbOutput(handle, connection, claimed)
+                val (carrierSampleRateHz, dsdBitRate, channels) = nativeFormat
+                val format = if (carrierSampleRateHz != 0) {
+                    PlaybackFormat.Dop(
+                        carrierSampleRateHz = carrierSampleRateHz,
+                        channels = channels,
+                    )
+                } else {
+                    PlaybackFormat.NativeDsd(
+                        dsdBitRate = dsdBitRate,
+                        channels = channels,
+                    )
+                }
+                return UsbOutput(
+                    handle = handle,
+                    connection = connection,
+                    claimed = claimed,
+                    format = format,
+                )
             } catch (error: Exception) {
                 try {
                     withContext(NonCancellable) {

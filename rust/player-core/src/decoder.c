@@ -1,24 +1,27 @@
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
-#include <libavutil/dict.h>
 #include <libavutil/error.h>
 #include <libavutil/mem.h>
 #include <libswresample/swresample.h>
 
 typedef struct {
-    int source_dsd_bit_rate;
-    int sample_rate;
+    int pcm_sample_rate_hz;
+    int dsd_bit_rate;
     int channels;
-    int raw_dsd;
 } AudioFormat;
 
 typedef struct {
     AVFormatContext *input;
+    AVIOContext *io;
     AVCodecContext *codec;
     AVPacket *packet;
     AVFrame *frame;
@@ -30,7 +33,91 @@ typedef struct {
     int input_format;
     int frame_offset;
     int input_eof;
+    int fd;
+    int cancel_fd;
+    int saved_fd_flags;
 } Decoder;
+
+static int cancelled(void *opaque)
+{
+    const Decoder *decoder = opaque;
+    struct pollfd wake = { .fd = decoder->cancel_fd, .events = POLLIN };
+    return poll(&wake, 1, 0) > 0 && wake.revents != 0;
+}
+
+static int read_input(void *opaque, uint8_t *data, int capacity)
+{
+    const Decoder *decoder = opaque;
+    struct pollfd descriptors[] = {
+        { .fd = decoder->fd, .events = POLLIN },
+        { .fd = decoder->cancel_fd, .events = POLLIN },
+    };
+
+    for (;;) {
+        if (poll(descriptors, 2, -1) < 0) {
+            if (errno == EINTR)
+                continue;
+            return AVERROR(errno);
+        }
+        if (descriptors[1].revents)
+            return AVERROR_EXIT;
+
+        const ssize_t count = read(decoder->fd, data, capacity);
+        if (count >= 0)
+            return count ? (int)count : AVERROR_EOF;
+        if (errno != EINTR && errno != EAGAIN)
+            return AVERROR(errno);
+    }
+}
+
+static int64_t seek_input(void *opaque, int64_t offset, int whence)
+{
+    const Decoder *decoder = opaque;
+    if (cancelled(opaque))
+        return AVERROR_EXIT;
+    if (whence & AVSEEK_SIZE) {
+        struct stat stat;
+        return fstat(decoder->fd, &stat) == 0 ? stat.st_size : AVERROR(errno);
+    }
+    const off_t position = lseek(decoder->fd, offset, whence & ~AVSEEK_FORCE);
+    return position < 0 ? AVERROR(errno) : position;
+}
+
+static int open_input(Decoder *decoder)
+{
+    const int buffer_size = 32 * 1024;
+    struct stat stat;
+    if (fstat(decoder->fd, &stat) < 0)
+        return AVERROR(errno);
+    if (S_ISFIFO(stat.st_mode) || S_ISSOCK(stat.st_mode)) {
+        const int flags = fcntl(decoder->fd, F_GETFL);
+        if (flags < 0)
+            return AVERROR(errno);
+        if (!(flags & O_NONBLOCK)) {
+            if (fcntl(decoder->fd, F_SETFL, flags | O_NONBLOCK) < 0)
+                return AVERROR(errno);
+            decoder->saved_fd_flags = flags;
+        }
+    }
+
+    uint8_t *buffer = av_malloc(buffer_size);
+    if (!buffer)
+        return AVERROR(ENOMEM);
+    const int seekable = S_ISREG(stat.st_mode) || S_ISBLK(stat.st_mode);
+    decoder->io = avio_alloc_context(buffer, buffer_size, 0, decoder, read_input, NULL,
+                                     seekable ? seek_input : NULL);
+    if (!decoder->io) {
+        av_free(buffer);
+        return AVERROR(ENOMEM);
+    }
+    decoder->input = avformat_alloc_context();
+    if (!decoder->input)
+        return AVERROR(ENOMEM);
+    decoder->input->pb = decoder->io;
+    decoder->input->flags |= AVFMT_FLAG_CUSTOM_IO;
+    decoder->input->interrupt_callback = (AVIOInterruptCB){ cancelled, decoder };
+    return avformat_open_input(&decoder->input, NULL, NULL, NULL);
+}
 
 void up_decoder_close(Decoder *decoder)
 {
@@ -42,6 +129,12 @@ void up_decoder_close(Decoder *decoder)
     av_packet_free(&decoder->packet);
     avcodec_free_context(&decoder->codec);
     avformat_close_input(&decoder->input);
+    if (decoder->io) {
+        av_freep(&decoder->io->buffer);
+        avio_context_free(&decoder->io);
+    }
+    if (decoder->saved_fd_flags >= 0)
+        fcntl(decoder->fd, F_SETFL, decoder->saved_fd_flags);
     av_free(decoder);
 }
 
@@ -62,6 +155,8 @@ static int is_dsd(enum AVCodecID codec)
 static int receive_frame(Decoder *decoder)
 {
     for (;;) {
+        if (cancelled(decoder))
+            return AVERROR_EXIT;
         int status = avcodec_receive_frame(decoder->codec, decoder->frame);
         if (status != AVERROR(EAGAIN))
             return status;
@@ -100,18 +195,17 @@ static int configure_output(Decoder *decoder, int dsd, int raw_dsd)
     decoder->input_rate = rate;
     decoder->input_format = frame->format;
     decoder->output = (AudioFormat){
-        .source_dsd_bit_rate = dsd ? rate * 8 : 0,
-        .sample_rate = rate,
+        .pcm_sample_rate_hz = dsd && raw_dsd ? 0 : rate,
+        .dsd_bit_rate = dsd ? rate * 8 : 0,
         .channels = channels,
-        .raw_dsd = dsd && raw_dsd,
     };
-    if (decoder->output.raw_dsd)
+    if (dsd && raw_dsd)
         return 0;
 
     // Preserve the source rate where AudioTrack supports it. DSD's FFmpeg
     // rate counts bytes per channel, so halve it to keep the 44.1/48 kHz family.
-    while (decoder->output.sample_rate > 192000)
-        decoder->output.sample_rate /= 2;
+    while (decoder->output.pcm_sample_rate_hz > 192000)
+        decoder->output.pcm_sample_rate_hz /= 2;
     if (channels > 2)
         decoder->output.channels = 2;
     AVChannelLayout output_layout;
@@ -121,23 +215,22 @@ static int configure_output(Decoder *decoder, int dsd, int raw_dsd)
     const AVChannelLayout *layout = frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC
         ? &input_layout : &frame->ch_layout;
     status = swr_alloc_set_opts2(&decoder->resampler,
-                                &output_layout, AV_SAMPLE_FMT_FLT, decoder->output.sample_rate,
+                                &output_layout, AV_SAMPLE_FMT_FLT, decoder->output.pcm_sample_rate_hz,
                                 layout, frame->format, rate, 0, NULL);
     av_channel_layout_uninit(&output_layout);
     av_channel_layout_uninit(&input_layout);
     return status < 0 ? status : swr_init(decoder->resampler);
 }
 
-int up_decoder_open(int fd, int raw_dsd, Decoder **result, AudioFormat *format)
+int up_decoder_open(int fd, int cancel_fd, int raw_dsd, Decoder **result, AudioFormat *format)
 {
     Decoder *decoder = av_mallocz(sizeof(*decoder));
     if (!decoder)
         return AVERROR(ENOMEM);
-    AVDictionary *options = NULL;
-    int status = av_dict_set_int(&options, "fd", fd, 0);
-    if (status >= 0)
-        status = avformat_open_input(&decoder->input, "fd:", NULL, &options);
-    av_dict_free(&options);
+    decoder->fd = fd;
+    decoder->cancel_fd = cancel_fd;
+    decoder->saved_fd_flags = -1;
+    int status = open_input(decoder);
     if (status < 0)
         goto fail;
     status = avformat_find_stream_info(decoder->input, NULL);
@@ -184,9 +277,12 @@ fail:
 
 int up_decoder_read(Decoder *decoder, uint8_t *data, int capacity)
 {
+    if (cancelled(decoder))
+        return AVERROR_EXIT;
     AVFrame *frame = decoder->frame;
+    const int raw_dsd = !decoder->resampler;
     const int frame_bytes = decoder->output.channels
-        * (decoder->output.raw_dsd ? 1 : (int)sizeof(float));
+        * (raw_dsd ? 1 : (int)sizeof(float));
     const int output_capacity = capacity / frame_bytes;
     if (output_capacity == 0)
         return AVERROR(EINVAL);
@@ -215,7 +311,7 @@ int up_decoder_read(Decoder *decoder, uint8_t *data, int capacity)
                 return AVERROR_INPUT_CHANGED;
         }
 
-        if (decoder->output.raw_dsd) {
+        if (raw_dsd) {
             // AV_SAMPLE_FMT_DSD is packed, chronological and MSB first.
             int samples = frame->nb_samples - decoder->frame_offset;
             if (samples > output_capacity)

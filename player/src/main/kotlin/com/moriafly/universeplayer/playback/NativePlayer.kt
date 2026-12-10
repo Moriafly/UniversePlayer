@@ -7,7 +7,12 @@ internal object NativePlayer {
         System.loadLibrary("universe_player_core")
     }
 
-    external fun openDecoder(fd: Int, rawDsd: Boolean, format: IntArray): Long
+    external fun openDecoder(
+        fd: Int,
+        cancelFd: Int,
+        passthroughDsd: Boolean,
+        format: IntArray,
+    ): Long
     external fun readDecoder(handle: Long, buffer: ByteBuffer): Int
     external fun closeDecoder(handle: Long)
 
@@ -32,6 +37,7 @@ internal object NativePlayer {
         bitRate: Int,
         channels: Int,
         dop: Boolean,
+        format: IntArray,
     ): Long
 
     external fun writeUsb(handle: Long, buffer: ByteBuffer, offset: Int, size: Int): Int

@@ -60,11 +60,12 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openDe
     env: JNIEnv,
     _receiver: JObject,
     fd: jint,
+    cancel_fd: jint,
     raw_dsd: jboolean,
     info: JIntArray,
 ) -> jlong {
     call(env, |env| {
-        let (decoder, format) = Decoder::open(fd, raw_dsd != 0)?;
+        let (decoder, format) = Decoder::open(fd, cancel_fd, raw_dsd != 0)?;
         env.set_int_array_region(&info, 0, &format)?;
         Ok(Box::into_raw(Box::new(decoder)) as jlong)
     })
@@ -139,6 +140,7 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openUs
     bit_rate: jint,
     channels: jint,
     dop: jboolean,
+    format: JIntArray,
 ) -> jlong {
     call(env, |env| {
         let mut info = usb_info(env, &identity, &product, &manufacturer, &device)?;
@@ -151,13 +153,14 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openUs
             .into_iter()
             .map(u8::try_from)
             .collect::<std::result::Result<_, _>>()?;
-        let output = UsbOutput::open(
+        let (output, negotiated) = UsbOutput::open(
             fd,
             info,
             bit_rate.try_into()?,
             channels.try_into()?,
             dop != 0,
         )?;
+        env.set_int_array_region(&format, 0, &negotiated)?;
         Ok(Box::into_raw(Box::new(output)) as jlong)
     })
 }

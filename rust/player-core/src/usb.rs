@@ -16,7 +16,7 @@ impl UsbOutput {
         bit_rate: u32,
         channels: u16,
         dop: bool,
-    ) -> Result<Self> {
+    ) -> Result<(Self, [i32; 3])> {
         let dac = Dac::open(fd, info, DacConfig::default())?;
         let source = StreamRequest::dsd_native(bit_rate, channels);
         let policy = PlaybackPolicy {
@@ -41,8 +41,18 @@ impl UsbOutput {
         {
             return Err("DAC could not negotiate the requested DSD format".into());
         }
+        let (carrier_sample_rate_hz, dsd_bit_rate) = match format.encoding {
+            Encoding::DoP => (format.sample_rate.try_into()?, 0),
+            Encoding::DsdNative { bit_rate } => (0, bit_rate.try_into()?),
+            _ => unreachable!("format was checked before opening the USB stream"),
+        };
+        let negotiated = [
+            carrier_sample_rate_hz,
+            dsd_bit_rate,
+            i32::from(format.channels),
+        ];
         let stream = dac.open_playback(&decision, Arc::new(|_: DacEvent| {}))?;
-        Ok(Self { stream, dac })
+        Ok((Self { stream, dac }, negotiated))
     }
 
     pub(crate) fn write(&mut self, data: &[u8]) -> Result<usize> {

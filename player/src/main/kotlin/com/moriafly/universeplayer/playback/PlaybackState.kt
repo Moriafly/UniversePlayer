@@ -6,19 +6,25 @@ enum class DsdOutput {
     NATIVE,
 }
 
-enum class PlaybackEncoding {
-    PCM,
-    D2P,
-    DOP,
-    NATIVE_DSD,
-}
+sealed interface PlaybackFormat {
+    val channels: Int
 
-data class PlaybackFormat(
-    val encoding: PlaybackEncoding,
-    val sourceDsdBitRate: Int,
-    val outputRate: Int,
-    val channels: Int,
-)
+    data class Pcm(
+        val sampleRateHz: Int,
+        override val channels: Int,
+        val fromDsd: Boolean,
+    ) : PlaybackFormat
+
+    data class Dop(
+        val carrierSampleRateHz: Int,
+        override val channels: Int,
+    ) : PlaybackFormat
+
+    data class NativeDsd(
+        val dsdBitRate: Int,
+        override val channels: Int,
+    ) : PlaybackFormat
+}
 
 enum class PlaybackPhase {
     EMPTY,
@@ -44,6 +50,7 @@ enum class PlaybackFailure {
 
 data class PlaybackState(
     val phase: PlaybackPhase,
+    val dsdOutput: DsdOutput,
     val format: PlaybackFormat? = null,
     val failure: PlaybackFailure? = null,
 )

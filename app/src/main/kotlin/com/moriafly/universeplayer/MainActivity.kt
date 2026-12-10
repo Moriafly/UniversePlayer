@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            playerViewModel.pause()
+            playerViewModel.onBackgrounded()
         }
     }
 }

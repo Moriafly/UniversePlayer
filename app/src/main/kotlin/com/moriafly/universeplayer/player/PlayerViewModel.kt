@@ -68,23 +68,15 @@ internal class PlayerViewModel(
     }
 
     fun togglePlayback() {
-        val state = _uiState.value as? PlayerUiState.Ready ?: return
         when (player.state.value.phase) {
             PlaybackPhase.PREPARING, PlaybackPhase.PLAYING -> player.pause()
-            else -> player.play(state.dsdOutput)
+            else -> player.play()
         }
     }
 
-    fun setDsdOutput(output: DsdOutput) {
-        val state = _uiState.value as? PlayerUiState.Ready ?: return
-        if (state.dsdOutput == output) return
-        player.stop()
-        _uiState.update { current ->
-            (current as PlayerUiState.Ready).copy(playback = player.state.value, dsdOutput = output)
-        }
-    }
+    fun setDsdOutput(output: DsdOutput) = player.setDsdOutput(output)
 
-    fun pause() = player.pause()
+    fun onBackgrounded() = player.pauseAndReleaseUsbOutput()
 
     override fun onCleared() {
         player.close()
@@ -92,16 +84,12 @@ internal class PlayerViewModel(
 
     private fun prepare(uri: Uri, displayName: String) {
         player.load(uri)
-        val previous = _uiState.value as? PlayerUiState.Ready
         _uiState.value = PlayerUiState.Ready(
             displayName = displayName,
             playback = player.state.value,
-            dsdOutput = previous?.dsdOutput ?: DsdOutput.D2P,
             message = null,
         )
     }
-
-
     private suspend fun saveRecentAudio(uri: Uri, displayName: String) {
         try {
             RecentAudioRepository.save(
@@ -138,7 +126,6 @@ internal class PlayerViewModel(
     private fun emptyState(message: Int? = null) = PlayerUiState.Ready(
         displayName = null,
         playback = player.state.value,
-        dsdOutput = DsdOutput.D2P,
         message = message,
     )
 }
