@@ -54,6 +54,8 @@ tasks.named("preBuild") { dependsOn(checkUiLayout) }
 tasks.named("check") { dependsOn(checkUiLayout) }
 
 dependencies {
+    implementation(libs.accompanist.lyrics.ui)
+    implementation(libs.accompanist.lyrics.core)
     implementation(libs.activity.compose)
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
