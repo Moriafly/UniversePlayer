@@ -38,6 +38,20 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+val checkUiLayout by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check Screen packages and Compose layout contracts. Supports --continuous."
+    val script = rootProject.layout.projectDirectory.file("scripts/UiLayoutCheck.java")
+    inputs.file(script)
+    inputs.dir(layout.projectDirectory.dir("src/main/kotlin"))
+    workingDir(rootProject.projectDir)
+    executable = File(System.getProperty("java.home"), "bin/java").absolutePath
+    args(script.asFile.absolutePath)
+}
+
+tasks.named("preBuild") { dependsOn(checkUiLayout) }
+tasks.named("check") { dependsOn(checkUiLayout) }
+
 dependencies {
     implementation(libs.activity.compose)
     implementation(libs.compose.foundation)
