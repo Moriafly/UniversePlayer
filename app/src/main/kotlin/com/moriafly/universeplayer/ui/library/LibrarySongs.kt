@@ -1,5 +1,6 @@
 package com.moriafly.universeplayer.ui.library
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,6 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -21,6 +27,9 @@ import io.github.neoruaa.glasmio.core.systemGray5
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.ui.GlasmioMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
 import java.util.UUID
 
 @Composable
@@ -33,6 +42,11 @@ internal fun LibrarySongs(
     onBack: () -> Unit,
     onImport: () -> Unit,
 ) {
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    val visibleSongs = remember(songs, favoritesOnly) {
+        if (favoritesOnly) songs.filter(Song::isFavorite) else songs
+    }
+
     GlasmioPinnedListPage(
         title = stringResource(R.string.songs),
         listState = listState,
@@ -42,14 +56,40 @@ internal fun LibrarySongs(
         verticalArrangement = Arrangement.Top,
         onNavigateBack = onBack,
         navigateBackContentDescription = stringResource(R.string.back),
+        actions = {
+            SongsToolbarMenu(
+                label = R.string.filter_songs,
+                symbol = if (favoritesOnly) "line.3.horizontal.decrease.circle.fill" else "line.3.horizontal.decrease",
+                itemCount = 2,
+            ) { close ->
+                GlasmioMenuItem(
+                    title = stringResource(R.string.all_songs),
+                    trailing = if (!favoritesOnly) ({ SfIcon("checkmark", null) }) else null,
+                    onClick = {
+                        if (favoritesOnly) listState.requestScrollToItem(0)
+                        favoritesOnly = false
+                        close()
+                    },
+                )
+                GlasmioMenuItem(
+                    title = stringResource(R.string.favorites),
+                    trailing = if (favoritesOnly) ({ SfIcon("checkmark", null) }) else null,
+                    onClick = {
+                        if (!favoritesOnly) listState.requestScrollToItem(0)
+                        favoritesOnly = true
+                        close()
+                    },
+                )
+            }
+        },
     ) {
         item(key = "playback_actions") {
-            SongsPlaybackButtons(enabled = songs.isNotEmpty()) { shuffle ->
-                val first = if (shuffle) songs.indices.random() else 0
-                actions.play(songs, first, shuffle)
+            SongsPlaybackButtons(enabled = visibleSongs.isNotEmpty()) { shuffle ->
+                val first = if (shuffle) visibleSongs.indices.random() else 0
+                actions.play(visibleSongs, first, shuffle)
             }
         }
-        if (songs.isEmpty()) {
+        if (visibleSongs.isEmpty()) {
             item(key = "empty_songs") {
                 PlayerText(
                     text = stringResource(R.string.empty_collection),
@@ -58,8 +98,27 @@ internal fun LibrarySongs(
                 )
             }
         }
-        songItems(songs, currentId, actions, plainOptions = true)
+        songItems(visibleSongs, currentId, actions, plainOptions = true)
     }
+}
+
+@Composable
+private fun SongsToolbarMenu(
+    @StringRes label: Int,
+    symbol: String,
+    itemCount: Int,
+    content: @Composable (close: () -> Unit) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    GlasmioMenu(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        itemCount = itemCount,
+        anchor = { open ->
+            GlasmioIconButton(onClick = open) { SfIcon(symbol, stringResource(label)) }
+        },
+        content = { _, close -> content(close) },
+    )
 }
 
 @Composable

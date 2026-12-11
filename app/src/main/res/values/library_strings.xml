@@ -64,6 +64,8 @@
     <string name="loading">Loading</string>
     <string name="search_hint">Songs, artists, albums or playlists</string>
     <string name="no_results">No results</string>
+    <string name="filter_songs">Filter songs</string>
+    <string name="all_songs">All songs</string>
     <string name="imported">Indexed %1$d · Skipped %2$d</string>
     <string name="operation_failed">Could not complete the operation</string>
     <string name="previous">Previous</string>

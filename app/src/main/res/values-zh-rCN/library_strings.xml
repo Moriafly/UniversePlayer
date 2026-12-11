@@ -64,6 +64,8 @@
     <string name="loading">正在加载</string>
     <string name="search_hint">歌曲、艺人、专辑或歌单</string>
     <string name="no_results">没有搜索结果</string>
+    <string name="filter_songs">筛选歌曲</string>
+    <string name="all_songs">全部歌曲</string>
     <string name="imported">已索引 %1$d 首 · 跳过 %2$d 首</string>
     <string name="operation_failed">操作失败</string>
     <string name="previous">上一首</string>
