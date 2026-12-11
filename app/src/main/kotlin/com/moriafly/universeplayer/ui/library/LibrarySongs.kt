@@ -58,7 +58,7 @@ internal fun LibrarySongs(
                 )
             }
         }
-        songItems(songs, currentId, actions)
+        songItems(songs, currentId, actions, plainOptions = true)
     }
 }
 

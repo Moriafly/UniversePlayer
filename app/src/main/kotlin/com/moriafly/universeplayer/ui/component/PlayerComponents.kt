@@ -196,6 +196,7 @@ internal fun SongRow(
 internal fun OptionsMenu(
     itemCount: Int,
     label: Int = R.string.more,
+    plainAnchor: Boolean = false,
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -203,7 +204,21 @@ internal fun OptionsMenu(
         expanded = open,
         onExpandedChange = { open = it },
         itemCount = itemCount,
-        anchor = { expand -> PlayerIcon(R.drawable.ic_more, label, expand, size = 38.dp, iconSize = 17.dp) },
+        keepAnchorVisible = plainAnchor,
+        morphFromAnchor = !plainAnchor,
+        anchor = { expand ->
+            if (plainAnchor) {
+                Box(
+                    modifier = Modifier.size(GlasmioTheme.dimensions.iconButtonSize)
+                        .clickable(role = Role.Button, onClick = expand),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SfIcon("ellipsis", stringResource(label), tint = GlasmioTheme.colors.content)
+                }
+            } else {
+                PlayerIcon(R.drawable.ic_more, label, expand, size = 38.dp, iconSize = 17.dp)
+            }
+        },
         content = { _, close -> content(close) },
     )
 }

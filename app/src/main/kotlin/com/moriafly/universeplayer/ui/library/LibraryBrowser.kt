@@ -492,12 +492,16 @@ internal fun LazyListScope.songItems(
     actions: LibraryActions,
     remove: ((Song) -> Unit)? = null,
     move: ((Song, Int) -> Unit)? = null,
+    plainOptions: Boolean = false,
 ) {
     itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
         SongRow(song, { actions.play(songs, index, false) }, song.id == currentId) {
             val extraQueueActions = listOfNotNull(actions.playInNewQueue, actions.addToSavedQueue).size
-            OptionsMenu(6 + extraQueueActions + (if (remove == null) 0 else 1) + (if (move != null && index > 0) 1 else 0) +
-                (if (move != null && index < songs.lastIndex) 1 else 0)) { close ->
+            OptionsMenu(
+                itemCount = 6 + extraQueueActions + (if (remove == null) 0 else 1) +
+                    (if (move != null && index > 0) 1 else 0) + (if (move != null && index < songs.lastIndex) 1 else 0),
+                plainAnchor = plainOptions,
+            ) { close ->
                 MenuAction(if (song.isFavorite) R.string.unfavorite else R.string.favorite, close) { actions.favorite(song) }
                 MenuAction(R.string.play_next, close) { actions.queue(song, true) }
                 MenuAction(R.string.play_later, close) { actions.queue(song, false) }
