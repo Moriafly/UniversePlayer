@@ -13,18 +13,17 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -43,7 +42,10 @@ import java.nio.ByteBuffer
 /**
  * Call the playback controls from the main thread. Closing cancels playback and releases its output.
  */
-class AudioPlayer(context: Context) : Closeable {
+class AudioPlayer(
+    context: Context,
+    private val onTrackTransition: (TrackTransition) -> Boolean = { true },
+) : Closeable {
     private val context = context.applicationContext
     private val audioManager = this.context.getSystemService(AudioManager::class.java)
     private val usbManager = this.context.getSystemService(UsbManager::class.java)
@@ -60,12 +62,17 @@ class AudioPlayer(context: Context) : Closeable {
         )
     )
     val state = mutableState.asStateFlow()
+    @Volatile private var equalizerProfile = EqualizerProfile()
+    @Volatile private var replayGainMode = ReplayGainMode.OFF
+    @Volatile private var requestedRate = PlaybackRate()
+    @Volatile private var upcomingTransition: TrackTransition? = null
 
     private var source: Uri? = null
     private var session: Session? = null
     private var playbackJob: Job? = null
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    private var usesAudioFocus = true
     private var closed = false
 
     private val routeReceiver = object : BroadcastReceiver() {
@@ -100,11 +107,39 @@ class AudioPlayer(context: Context) : Closeable {
         }
     }
 
-    fun load(uri: Uri) {
+    fun load(uri: Uri, positionMillis: Long = 0, durationMillis: Long = 0) {
         check(!closed)
         cancelSession()
         source = uri
-        publishState(phase = PlaybackPhase.READY)
+        mutableState.value = PlaybackState(
+            phase = PlaybackPhase.READY,
+            dsdOutput = state.value.dsdOutput,
+            positionMillis = positionMillis,
+            durationMillis = durationMillis,
+            renderedAudioMillis = state.value.renderedAudioMillis,
+        )
+    }
+
+    fun unload() {
+        check(!closed)
+        cancelSession()
+        upcomingTransition = null
+        source = null
+        mutableState.value = PlaybackState(
+            PlaybackPhase.EMPTY,
+            state.value.dsdOutput,
+            renderedAudioMillis = state.value.renderedAudioMillis,
+        )
+    }
+
+    fun seekTo(positionMillis: Long) {
+        val uri = source ?: return
+        val current = state.value
+        val limit = (current.durationMillis - 1).takeIf { it >= 0 } ?: Long.MAX_VALUE
+        load(uri, positionMillis.coerceIn(0, limit), current.durationMillis)
+        if (current.phase == PlaybackPhase.PLAYING || current.phase == PlaybackPhase.PREPARING) {
+            play()
+        }
     }
 
     fun play() {
@@ -112,32 +147,30 @@ class AudioPlayer(context: Context) : Closeable {
         val uri = source ?: return
         val previous = session
         if (previous != null) {
-            if (previous.setPlaying(true)) {
-                mutableState.value = mutableState.value.copy(phase = PlaybackPhase.PREPARING)
+            if (previous.intent.request != PlayRequest.WAIT_FOR_FOCUS) {
+                updatePlayRequest(previous, PlayRequest.PLAY)
             }
-            return
-        }
-        val cancellation = try {
-            DecoderCancellation()
-        } catch (error: IOException) {
-            Log.w("UniversePlayer", "Unable to open input cancellation pipe", error)
-            publishState(
-                phase = PlaybackPhase.FAILED,
-                failure = PlaybackFailure.SOURCE,
-            )
             return
         }
         val next = Session(
             uri = uri,
             dsdOutput = mutableState.value.dsdOutput,
-            cancellation = cancellation,
+            startPositionMillis = if (state.value.phase == PlaybackPhase.ENDED) 0 else state.value.positionMillis,
         )
         session = next
-        publishState(phase = PlaybackPhase.PREPARING)
+        mutableState.value = state.value.copy(
+            phase = PlaybackPhase.PREPARING,
+            positionMillis = next.startPositionMillis,
+            failure = null,
+        )
         val job = scope.launch {
             try {
                 val format = playSession(next)
                 if (session === next) {
+                    val current = state.value
+                    if (current.durationMillis > 0) {
+                        mutableState.value = current.copy(positionMillis = current.durationMillis)
+                    }
                     publishState(
                         phase = PlaybackPhase.ENDED,
                         format = format,
@@ -161,13 +194,6 @@ class AudioPlayer(context: Context) : Closeable {
             }
         }
         playbackJob = job
-        job.invokeOnCompletion {
-            try {
-                cancellation.close()
-            } catch (error: IOException) {
-                Log.w("UniversePlayer", "Unable to close input cancellation pipe", error)
-            }
-        }
     }
 
     fun setDsdOutput(output: DsdOutput) {
@@ -192,13 +218,42 @@ class AudioPlayer(context: Context) : Closeable {
         }
     }
 
+    fun setEqualizer(profile: EqualizerProfile) {
+        equalizerProfile = profile.copy(graphicGains = profile.graphicGains.toList(), bands = profile.bands.toList())
+    }
+
+    fun setReplayGainMode(mode: ReplayGainMode) {
+        replayGainMode = mode
+    }
+
+    fun setPlaybackRate(rate: PlaybackRate) {
+        if (requestedRate == rate) {
+            return
+        }
+        requestedRate = rate
+        session?.intentChanges?.trySend(Unit)
+    }
+
+    fun setUpcomingTransition(target: TrackTransition?) {
+        upcomingTransition = target
+    }
+
     fun pause() {
         val active = session ?: return
-        active.setPlaying(false)
-        if (active.decodedFormat !is DecodedFormat.Dsd) {
+        if (active.intent.request == PlayRequest.WAIT_FOR_FOCUS || active.decodedFormat !is DecodedFormat.Dsd) {
             abandonFocus()
         }
-        mutableState.value = mutableState.value.copy(phase = PlaybackPhase.PAUSED)
+        updatePlayRequest(active, PlayRequest.PAUSE)
+    }
+
+    private fun updatePlayRequest(active: Session, request: PlayRequest) {
+        if (!active.setPlayRequest(request)) return
+        val phase = when (request) {
+            PlayRequest.PLAY -> PlaybackPhase.PREPARING
+            PlayRequest.PAUSE -> PlaybackPhase.PAUSED
+            PlayRequest.WAIT_FOR_FOCUS -> PlaybackPhase.WAITING_FOR_AUDIO_FOCUS
+        }
+        mutableState.value = mutableState.value.copy(phase = phase)
     }
 
     fun pauseAndReleaseUsbOutput() {
@@ -207,6 +262,30 @@ class AudioPlayer(context: Context) : Closeable {
         } else {
             pause()
         }
+    }
+
+    fun setUsesAudioFocus(enabled: Boolean) {
+        if (usesAudioFocus == enabled) return
+        usesAudioFocus = enabled
+        if (!enabled) {
+            abandonFocus()
+            session?.takeIf { it.intent.request == PlayRequest.WAIT_FOR_FOCUS }?.let {
+                updatePlayRequest(it, PlayRequest.PLAY)
+            }
+        } else if (session?.intent?.playing == true) {
+            // A new play-intent revision asks the render loop to acquire focus again.
+            pause()
+            play()
+        }
+    }
+
+    /** Stop playback and wait for the active decoder and output to release the source. */
+    suspend fun releaseInput() {
+        val job = playbackJob
+        val input = session?.currentInput
+        stop()
+        job?.join()
+        input?.awaitClosed()
     }
 
     private fun stop() {
@@ -229,7 +308,7 @@ class AudioPlayer(context: Context) : Closeable {
         session = null
         playbackJob?.cancel()
         playbackJob = null
-        active?.cancellation?.cancel()
+        active?.cancelInputs()
         abandonFocus()
     }
 
@@ -238,42 +317,29 @@ class AudioPlayer(context: Context) : Closeable {
         format: PlaybackFormat? = null,
         failure: PlaybackFailure? = null,
     ) {
-        mutableState.value = mutableState.value.copy(
+        val previous = mutableState.value
+        val retainMix = phase == PlaybackPhase.PLAYING || phase == PlaybackPhase.PAUSED
+        mutableState.value = previous.copy(
             phase = phase,
             format = format,
             failure = failure,
+            mix = previous.mix.takeIf { retainMix },
+            playbackSpeed = if (retainMix) previous.playbackSpeed else 1f,
+            rateAdjustmentRejected = retainMix && previous.rateAdjustmentRejected,
         )
     }
 
     private suspend fun playSession(active: Session): PlaybackFormat = coroutineScope {
-        val prepared = CompletableDeferred<DecodedFormat>()
-        val freeBuffers = Channel<ByteBuffer>(BUFFER_COUNT)
-        val samples = Channel<ByteBuffer>(BUFFER_COUNT - 1)
-        repeat(BUFFER_COUNT) {
-            freeBuffers.trySend(ByteBuffer.allocateDirect(BUFFER_SIZE_BYTES))
-        }
-        val reader = launch(Dispatchers.IO) {
-            playbackStep(PlaybackFailure.SOURCE) {
-                FfmpegDecoder.open(
-                    resolver = context.contentResolver,
-                    uri = active.uri,
-                    passthroughDsd = active.dsdOutput != DsdOutput.D2P,
-                    cancellation = active.cancellation,
-                ).use { decoder ->
-                    prepared.complete(decoder.format)
-                    while (true) {
-                        val buffer = freeBuffers.receive()
-                        if (decoder.read(buffer) == 0) {
-                            break
-                        }
-                        samples.send(buffer)
-                    }
-                }
-                samples.close()
-            }
-        }
         try {
-            val decodedFormat = prepared.await()
+            val initial = playbackStep(PlaybackFailure.SOURCE) {
+                openInput(this, active, active.uri, active.startPositionMillis)
+            }
+            active.currentInput = initial
+            val source = playbackStep(PlaybackFailure.SOURCE) { initial.awaitHeader() }
+            if (session === active && source.durationMillis > 0) {
+                mutableState.value = state.value.copy(durationMillis = source.durationMillis)
+            }
+            val decodedFormat = source.format
             active.decodedFormat = decodedFormat
             if (decodedFormat.fromDsd && active.dsdOutput != mutableState.value.dsdOutput) {
                 stop()
@@ -286,6 +352,34 @@ class AudioPlayer(context: Context) : Closeable {
             } else {
                 null
             }
+            val transitions = if (decodedFormat is DecodedFormat.Pcm && !decodedFormat.fromDsd) {
+                PcmTransitions(
+                    format = decodedFormat,
+                    initial = initial,
+                    startPositionMillis = active.startPositionMillis,
+                    prefetch = { request, tail ->
+                        val gapless = request.overlapMillis == 0L
+                        openInput(
+                            scope = active.prefetchScope,
+                            session = active,
+                            uri = request.uri,
+                            positionMillis = 0,
+                            pcmOutput = decodedFormat.takeUnless { gapless },
+                            introMillis = when {
+                                gapless -> 250
+                                tail != null -> request.overlapMillis + AdaptiveTransition.SILENCE_LIMIT_MILLIS + TempoMatching.RETURN_MILLIS
+                                else -> request.overlapMillis
+                            },
+                            transitionTail = tail,
+                        )
+                    },
+                    onStart = { request, input, duration, position, mix ->
+                        startTransition(active, request, input, duration, position, mix)
+                    },
+                )
+            } else {
+                null
+            }
             withContext(Dispatchers.IO) {
                 var completedFormat: PlaybackFormat? = null
                 while (completedFormat == null) {
@@ -295,10 +389,10 @@ class AudioPlayer(context: Context) : Closeable {
                         if (requestFocusIfCurrent(active, intent)) {
                             playOutput(
                                 active = active,
-                                decodedFormat = decodedFormat,
+                                initial = initial,
+                                source = source,
                                 usbDevice = usbDevice,
-                                samples = samples,
-                                freeBuffers = freeBuffers,
+                                transitions = transitions,
                             )
                         } else {
                             null
@@ -308,20 +402,70 @@ class AudioPlayer(context: Context) : Closeable {
                 completedFormat
             }
         } finally {
-            if (!reader.isCompleted) {
-                reader.cancel()
-                active.cancellation.cancel()
-            }
+            active.cancelInputs()
+            // A speculative input can still be waiting for its ring to empty.
+            coroutineContext.cancelChildren()
         }
     }
 
+    private fun openInput(
+        scope: CoroutineScope,
+        session: Session,
+        uri: Uri,
+        positionMillis: Long,
+        pcmOutput: DecodedFormat.Pcm? = null,
+        introMillis: Long = 0,
+        transitionTail: TransitionTail? = null,
+    ): PlaybackInput {
+        val cancellation = session.newInput()
+        return PlaybackInput(
+            scope = scope,
+            resolver = context.contentResolver,
+            uri = uri,
+            startPositionMillis = positionMillis,
+            passthroughDsd = session.dsdOutput != DsdOutput.D2P,
+            cancellation = cancellation,
+            outputFormat = pcmOutput,
+            introMillis = introMillis,
+            transitionTail = transitionTail,
+            onClosed = { session.closeInput(cancellation) },
+        )
+    }
+
+    private suspend fun startTransition(
+        active: Session,
+        target: TrackTransition,
+        input: PlaybackInput,
+        durationMillis: Long,
+        positionMillis: Long,
+        mix: PlaybackMix?,
+    ): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            if (session !== active || !active.intent.playing || upcomingTransition != target || !onTrackTransition(target)) {
+                return@withContext false
+            }
+            if (upcomingTransition == target) {
+                upcomingTransition = null
+            }
+            source = target.uri
+            active.currentInput = input
+            mutableState.value = state.value.copy(
+                positionMillis = positionMillis,
+                durationMillis = durationMillis,
+                mix = mix,
+                playbackSpeed = (input.intro?.tempo?.mediaSpeedAfter(0) ?: 1f) * active.outputSpeed,
+            )
+            true
+        }
+
     private suspend fun playOutput(
         active: Session,
-        decodedFormat: DecodedFormat,
+        initial: PlaybackInput,
+        source: PreparedAudio,
         usbDevice: UsbDevice?,
-        samples: ReceiveChannel<ByteBuffer>,
-        freeBuffers: SendChannel<ByteBuffer>,
+        transitions: PcmTransitions?,
     ): PlaybackFormat {
+        val decodedFormat = source.format
         val output = when (decodedFormat) {
             is DecodedFormat.Pcm -> playbackStep(PlaybackFailure.SYSTEM_OUTPUT) {
                 PcmOutput.open(
@@ -347,8 +491,9 @@ class AudioPlayer(context: Context) : Closeable {
                 active = active,
                 output = output,
                 outputFailure = failure,
-                samples = samples,
-                freeBuffers = freeBuffers,
+                initial = initial,
+                transitions = transitions,
+                levels = source.gain,
             )
             return output.format
         } finally {
@@ -366,13 +511,33 @@ class AudioPlayer(context: Context) : Closeable {
         active: Session,
         output: AudioOutput,
         outputFailure: PlaybackFailure,
-        samples: ReceiveChannel<ByteBuffer>,
-        freeBuffers: SendChannel<ByteBuffer>,
+        initial: PlaybackInput,
+        transitions: PcmTransitions?,
+        levels: ReplayGainLevels,
     ) {
+        val equalizer = (output.format as? PlaybackFormat.Pcm)?.let(::PcmEqualizer)
+        val pcmOutput = output as? PcmOutput
         var buffer: ByteBuffer? = null
+        var bufferInput: PlaybackInput? = null
         var playing = false
         var appliedRevision = -1
+        var lastPositionUpdate = 0L
         var endOfInput = false
+        var renderedMillis = state.value.renderedAudioMillis.toDouble()
+        var lastOutputPosition = 0L
+        fun sampleOutput(): Long {
+            val position = output.positionMillis
+            renderedMillis += (position - lastOutputPosition).coerceAtLeast(0L) / active.outputSpeed.toDouble()
+            lastOutputPosition = position
+            return renderedMillis.toLong()
+        }
+        suspend fun stage(data: ByteBuffer, owner: PlaybackInput?) {
+            val amplitude = transitions?.process(data, upcomingTransition, replayGainMode)
+                ?: levels.amplitude(replayGainMode)
+            equalizer?.apply(data, equalizerProfile, amplitude, forceClamp = transitions?.mixedBuffer == true)
+            buffer = data
+            bufferInput = owner
+        }
         while (true) {
             currentCoroutineContext().ensureActive()
             val intent = active.intent
@@ -392,39 +557,107 @@ class AudioPlayer(context: Context) : Closeable {
                     playbackStep(outputFailure) { output.setPlaying(true) }
                     playing = true
                 }
+            }
+            val rate = requestedRate
+            if (pcmOutput != null) {
+                playbackStep(outputFailure) { pcmOutput.applyRate(rate) }
+            }
+            val outputSpeed = pcmOutput?.appliedRate?.speed ?: 1f
+            val rateRejected = pcmOutput != null && pcmOutput.appliedRate != rate
+            if (outputSpeed != active.outputSpeed) sampleOutput()
+            active.outputSpeed = outputSpeed
+            if (intent.revision != appliedRevision) {
                 appliedRevision = intent.revision
                 withContext(Dispatchers.Main.immediate) {
                     if (session === active && active.intent == intent) {
-                        publishState(
+                        mutableState.value = state.value.copy(
                             phase = PlaybackPhase.PLAYING,
                             format = output.format,
+                            failure = null,
+                            playbackSpeed = outputSpeed * (transitions?.speedAt(pcmOutput?.positionFrames ?: 0) ?: 1f),
+                            rateAdjustmentRejected = rateRejected,
                         )
                     }
                 }
             }
 
             val pending = buffer
+            val now = SystemClock.elapsedRealtime()
+            if (playing && now - lastPositionUpdate >= 80) {
+                val position = if (transitions != null && pcmOutput != null) {
+                    transitions.positionMillis(pcmOutput.positionFrames)
+                } else {
+                    active.startPositionMillis + output.positionMillis
+                }
+                val mix = if (transitions != null && pcmOutput != null) transitions.mixAt(pcmOutput.positionFrames) else null
+                val speed = if (transitions != null && pcmOutput != null) transitions.speedAt(pcmOutput.positionFrames) else 1f
+                val rendered = sampleOutput()
+                lastPositionUpdate = now
+                withContext(Dispatchers.Main.immediate) {
+                    if (session === active && active.intent == intent) {
+                        val current = state.value
+                        val limit = current.durationMillis.takeIf { it > 0 } ?: Long.MAX_VALUE
+                        mutableState.value = current.copy(
+                            positionMillis = position.coerceAtMost(limit),
+                            mix = mix,
+                            playbackSpeed = speed * outputSpeed,
+                            rateAdjustmentRejected = rateRejected,
+                            renderedAudioMillis = rendered,
+                        )
+                    }
+                }
+            }
             when {
                 pending != null -> {
                     if (playbackStep(outputFailure) { output.write(pending) } == 0) {
                         delay(5)
                     }
                     if (!pending.hasRemaining()) {
-                        freeBuffers.send(pending)
+                        bufferInput?.recycle(pending)
                         buffer = null
+                        bufferInput = null
                     }
                 }
                 endOfInput -> {
                     if (playbackStep(outputFailure) { output.drain() }) {
+                        val rendered = sampleOutput()
+                        withContext(Dispatchers.Main.immediate) {
+                            if (session === active) {
+                                mutableState.value = state.value.copy(renderedAudioMillis = rendered)
+                            }
+                        }
                         return
                     }
                     delay(5)
                 }
-                else -> select {
-                    active.intentChanges.onReceive { }
-                    samples.onReceiveCatching { result ->
-                        buffer = result.getOrNull()
-                        endOfInput = result.isClosed
+                else -> {
+                    val intro = transitions?.takeIntro()
+                    if (intro != null) {
+                        stage(intro, null)
+                        continue
+                    }
+                    val input = transitions?.input ?: initial
+                    select {
+                        active.intentChanges.onReceive { }
+                        input.samples.onReceiveCatching { result ->
+                            val samples = result.getOrNull()
+                            if (samples != null) {
+                                stage(samples, input)
+                            } else {
+                                val tail = transitions?.continueAfterEof(replayGainMode)
+                                if (tail != null) {
+                                    equalizer?.apply(tail, equalizerProfile, 1.0, forceClamp = true)
+                                    buffer = tail
+                                } else if (result.exceptionOrNull() != null ||
+                                    transitions?.appendGaplessAtEof(upcomingTransition) != true
+                                ) {
+                                    result.exceptionOrNull()?.let { failure ->
+                                        playbackStep(PlaybackFailure.SOURCE) { throw failure }
+                                    }
+                                    endOfInput = true
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -457,30 +690,34 @@ class AudioPlayer(context: Context) : Closeable {
         active: Session,
         intent: PlayIntent,
     ): Boolean = withContext(Dispatchers.Main.immediate) {
-        val current = session === active && active.intent == intent
-        if (current) {
-            requestFocus(active)
-        }
-        current
+        session === active && active.intent == intent && requestFocus(active)
     }
 
-    private suspend fun requestFocus(active: Session) {
-        if (hasAudioFocus) {
-            return
+    private suspend fun requestFocus(active: Session): Boolean {
+        if (!usesAudioFocus || hasAudioFocus) {
+            return true
         }
         abandonFocus()
         lateinit var request: AudioFocusRequest
         request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attributes)
+            .setAcceptsDelayedFocusGain(true)
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(
                 { change ->
                     if (session === active && focusRequest === request) {
                         hasAudioFocus = change == AudioManager.AUDIOFOCUS_GAIN
                         when (change) {
+                            AudioManager.AUDIOFOCUS_GAIN -> {
+                                if (active.intent.request == PlayRequest.WAIT_FOR_FOCUS) {
+                                    updatePlayRequest(active, PlayRequest.PLAY)
+                                }
+                            }
                             AudioManager.AUDIOFOCUS_LOSS -> pauseAndReleaseUsbOutput()
                             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> pause()
+                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                                if (active.intent.playing) updatePlayRequest(active, PlayRequest.WAIT_FOR_FOCUS)
+                            }
                         }
                     }
                 },
@@ -490,11 +727,14 @@ class AudioPlayer(context: Context) : Closeable {
         val result = playbackStep(PlaybackFailure.AUDIO_FOCUS) {
             audioManager.requestAudioFocus(request)
         }
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+        val granted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (!granted && result != AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
             throw PlaybackException(PlaybackFailure.AUDIO_FOCUS)
         }
         focusRequest = request
-        hasAudioFocus = true
+        hasAudioFocus = granted
+        if (!granted) updatePlayRequest(active, PlayRequest.WAIT_FOR_FOCUS)
+        return granted
     }
 
     private fun abandonFocus() {
@@ -504,30 +744,63 @@ class AudioPlayer(context: Context) : Closeable {
         audioManager.abandonAudioFocusRequest(request)
     }
 
+    private enum class PlayRequest { PLAY, PAUSE, WAIT_FOR_FOCUS }
+
     private data class PlayIntent(
-        val playing: Boolean,
+        val request: PlayRequest,
         val revision: Int,
-    )
+    ) {
+        val playing: Boolean get() = request == PlayRequest.PLAY
+    }
 
     private class Session(
         val uri: Uri,
         val dsdOutput: DsdOutput,
-        val cancellation: DecoderCancellation,
+        val startPositionMillis: Long,
     ) {
+        private val inputs = mutableSetOf<DecoderCancellation>()
+        private var cancelled = false
+        val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var currentInput: PlaybackInput? = null
+        @Volatile var outputSpeed = 1f
         @Volatile
-        var intent = PlayIntent(playing = true, revision = 0)
+        var intent = PlayIntent(PlayRequest.PLAY, revision = 0)
             private set
         val intentChanges = Channel<Unit>(Channel.CONFLATED)
         var decodedFormat: DecodedFormat? = null
         var usbDeviceName: String? = null
 
-        fun setPlaying(playing: Boolean): Boolean {
+        fun newInput(): DecoderCancellation = synchronized(inputs) {
+            if (cancelled) {
+                throw CancellationException("Playback cancelled")
+            }
+            DecoderCancellation().also(inputs::add)
+        }
+
+        fun closeInput(cancellation: DecoderCancellation) = synchronized(inputs) {
+            inputs.remove(cancellation)
+            try {
+                cancellation.close()
+            } catch (error: IOException) {
+                Log.w("UniversePlayer", "Unable to close input cancellation pipe", error)
+            }
+        }
+
+        fun cancelInputs() {
+            synchronized(inputs) {
+                cancelled = true
+                inputs.forEach(DecoderCancellation::cancel)
+            }
+            prefetchScope.cancel()
+        }
+
+        fun setPlayRequest(request: PlayRequest): Boolean {
             val previous = intent
-            if (previous.playing == playing) {
+            if (previous.request == request) {
                 return false
             }
             intent = PlayIntent(
-                playing = playing,
+                request = request,
                 revision = previous.revision + 1,
             )
             intentChanges.trySend(Unit)
@@ -545,10 +818,6 @@ class AudioPlayer(context: Context) : Closeable {
         }
     }
 
-    private companion object {
-        const val BUFFER_COUNT = 3
-        const val BUFFER_SIZE_BYTES = 64 * 1024
-    }
 }
 
 private class PlaybackException(

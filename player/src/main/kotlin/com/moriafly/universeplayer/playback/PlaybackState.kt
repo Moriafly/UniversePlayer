@@ -34,6 +34,7 @@ enum class PlaybackPhase {
     PAUSED,
     ENDED,
     FAILED,
+    WAITING_FOR_AUDIO_FOCUS,
 }
 
 enum class PlaybackFailure {
@@ -48,9 +49,24 @@ enum class PlaybackFailure {
     USB_DISCONNECTED,
 }
 
+enum class PlaybackMix { CROSSFADE, SMART, TEMPO_MATCH }
+
 data class PlaybackState(
     val phase: PlaybackPhase,
     val dsdOutput: DsdOutput,
     val format: PlaybackFormat? = null,
     val failure: PlaybackFailure? = null,
-)
+    val positionMillis: Long = 0,
+    val durationMillis: Long = 0,
+    val mix: PlaybackMix? = null,
+    val playbackSpeed: Float = 1f,
+    val rateAdjustmentRejected: Boolean = false,
+    /** Elapsed audio output time across sources, independent of position changes and playback speed. */
+    val renderedAudioMillis: Long = 0,
+) {
+    val supportsRateAdjustment: Boolean get() = format == null || format is PlaybackFormat.Pcm
+
+    val canPause: Boolean
+        get() = phase == PlaybackPhase.PLAYING || phase == PlaybackPhase.PREPARING ||
+            phase == PlaybackPhase.WAITING_FOR_AUDIO_FOCUS
+}
