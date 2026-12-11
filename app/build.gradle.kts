@@ -50,6 +50,7 @@ dependencies {
         exclude(group = "io.github.neoruaa.glasmio", module = "glasmio-icons")
     }
     implementation(libs.room.runtime)
+    implementation(libs.taglib)
     ksp(libs.room.compiler)
     implementation(project(":player"))
     implementation(project(":lyrics"))
