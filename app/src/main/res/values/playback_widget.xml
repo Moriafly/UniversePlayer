@@ -1,0 +1,37 @@
+<resources>
+    <string name="playback_widget">Playback controls</string>
+    <string name="playback_widget_description">Resume and control music from the Home screen</string>
+    <string name="widget_choose_music">Choose music</string>
+
+    <color name="widget_surface">#FFFAF9</color>
+    <color name="widget_title">#1C1C1E</color>
+    <color name="widget_detail">#63636A</color>
+    <color name="widget_artwork_placeholder">#827075</color>
+    <color name="widget_accent">#FF3B30</color>
+    <color name="widget_touch">#1C000000</color>
+
+    <style name="PlaybackWidgetButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@drawable/playback_widget_button</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:tint">@color/widget_title</item>
+    </style>
+
+    <style name="PlaybackWidgetTitle">
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:minLines">1</item>
+        <item name="android:textColor">@color/widget_title</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <style name="PlaybackWidgetArtist" parent="PlaybackWidgetTitle">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/widget_detail</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

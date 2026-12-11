@@ -1,0 +1,5 @@
+<resources>
+    <string name="playback_widget">播放控制</string>
+    <string name="playback_widget_description">在桌面恢复播放和控制音乐</string>
+    <string name="widget_choose_music">选择音乐</string>
+</resources>

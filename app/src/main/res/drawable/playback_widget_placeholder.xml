@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/playback_widget_artwork_background" />
+    <item android:width="24dp" android:height="24dp" android:drawable="@drawable/ic_song" android:gravity="center" />
+</layer-list>

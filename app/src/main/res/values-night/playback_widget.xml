@@ -1,0 +1,8 @@
+<resources>
+    <color name="widget_surface">#232123</color>
+    <color name="widget_title">#FAF7F7</color>
+    <color name="widget_detail">#BAB2B4</color>
+    <color name="widget_artwork_placeholder">#372C30</color>
+    <color name="widget_accent">#FF4245</color>
+    <color name="widget_touch">#22FFFFFF</color>
+</resources>

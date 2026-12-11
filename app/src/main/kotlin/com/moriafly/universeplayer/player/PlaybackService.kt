@@ -55,6 +55,8 @@ import com.moriafly.universeplayer.playback.PlaybackRate
 import com.moriafly.universeplayer.playback.PlaybackState
 import com.moriafly.universeplayer.playback.TrackTransition
 import com.moriafly.universeplayer.ui.screen.player.lyrics.LyricsOverlay
+import com.moriafly.universeplayer.widget.PlaybackWidgetAction
+import com.moriafly.universeplayer.widget.PlaybackWidgets
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -108,6 +110,8 @@ internal class PlaybackService : Service() {
     private var originalOrder = emptyList<Long>()
     private var counted = false
     private var foreground = false
+    private var widgetStartingForeground = false
+    private var pendingWidgetCommands = 0
     private var sleepJob: Job? = null
     private var restoreJob: Job? = null
     private var lastSavedTime = 0L
@@ -240,7 +244,13 @@ internal class PlaybackService : Service() {
     override fun onBind(intent: Intent): IBinder = Connection()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        val widgetAction = PlaybackWidgetAction.fromIntent(action)
+        if (widgetAction != null) {
+            runWidgetCommand(widgetAction)
+            return START_NOT_STICKY
+        }
+        when (action) {
             PLAY -> scope.launch {
                 restoreJob?.join()
                 play()
@@ -260,7 +270,39 @@ internal class PlaybackService : Service() {
         lyricsOverlay.reset()
         mediaSession.release()
         player.close()
+        PlaybackWidgets.release(this)
         super.onDestroy()
+    }
+
+    private fun onExternalOutputConnect(transports: Set<ExternalAudioTransport>) {
+        val shouldPause = (playbackPreferences.pauseOnUsbAudioConnect && ExternalAudioTransport.USB in transports) ||
+            (playbackPreferences.pauseOnBluetoothAudioConnect && ExternalAudioTransport.BLUETOOTH in transports)
+        if (shouldPause) {
+            if (state.value.canPause) pause()
+        } else if (ExternalAudioTransport.USB in transports) {
+            player.onUsbAudioConnected()
+        }
+    }
+
+    private fun runWidgetCommand(action: PlaybackWidgetAction) {
+        if (!foreground) {
+            enterForeground(song = null)
+            widgetStartingForeground = true
+        }
+        pendingWidgetCommands++
+        scope.launch {
+            try {
+                restoreJob?.join()
+                when (action) {
+                    PlaybackWidgetAction.PREVIOUS -> previous()
+                    PlaybackWidgetAction.TOGGLE -> togglePlayback()
+                    PlaybackWidgetAction.NEXT -> next()
+                }
+            } finally {
+                pendingWidgetCommands--
+                if (widgetStartingForeground && pendingWidgetCommands == 0) stopForegroundPlayback()
+            }
+        }
     }
 
     fun playSongs(songs: List<Song>, selected: Int = 0, shuffle: Boolean = false) {
@@ -389,7 +431,7 @@ internal class PlaybackService : Service() {
         if (song.uri == fileBeingEdited) return
         if (loadedUri != song.uri && !isPlaying()) loadSong(song, relativePosition())
         resumeWhenVisible = false
-        if (!foreground) {
+        if (!foreground || widgetStartingForeground) {
             unavailableEntries.clear()
             unavailableAutoplaySongs.clear()
             updateUpcomingTransition()
@@ -398,6 +440,7 @@ internal class PlaybackService : Service() {
             startForeground(NOTIFICATION_ID, mediaNotification(song), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             foreground = true
         }
+        widgetStartingForeground = false
         if (state.value.phase == PlaybackPhase.ENDED) {
             player.seekTo(song.startPositionMillis)
             listening.start(song, 0L, state.value)
@@ -651,6 +694,7 @@ internal class PlaybackService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         mediaSession.isActive = false
         foreground = false
+        widgetStartingForeground = false
         stopSelf()
     }
 
@@ -711,10 +755,12 @@ internal class PlaybackService : Service() {
 
     private suspend fun restoreQueue() {
         val stored = queueStore.readActive()
-        if (stored.entries.isEmpty()) return
-        val restored = stored.resolve(readSongsForQueues())
-        if (restored.queue.entries.isEmpty()) return
-        installResolvedQueue(restored, resumeOnLaunch = restored.wasPlaying && playbackPreferences.resumeOnLaunch)
+        val restored = if (stored.entries.isEmpty()) null else stored.resolve(readSongsForQueues())
+        if (restored == null || restored.queue.entries.isEmpty()) {
+            PlaybackWidgets.publish(this, null, canPause = false, artwork = null)
+        } else {
+            installResolvedQueue(restored, resumeOnLaunch = restored.wasPlaying && playbackPreferences.resumeOnLaunch)
+        }
         saveQueue()
     }
 
@@ -863,6 +909,7 @@ internal class PlaybackService : Service() {
                 publishedSong = null
                 mediaSession.setMetadata(null)
                 mediaSession.setPlaybackState(null)
+                PlaybackWidgets.publish(this, null, canPause = false, artwork = null)
                 stopForegroundPlayback()
             }
             lyricsOverlay.reset()
@@ -887,7 +934,8 @@ internal class PlaybackService : Service() {
                 if (image != null && latest == entry) {
                     artwork = image
                     publishMetadata(song, publishedDuration)
-                    if (foreground) notifications.notify(NOTIFICATION_ID, mediaNotification(song))
+                    PlaybackWidgets.publish(this@PlaybackService, song, state.value.canPause, image)
+                    if (foreground && !widgetStartingForeground) notifications.notify(NOTIFICATION_ID, mediaNotification(song))
                 }
             }
         }
@@ -912,8 +960,11 @@ internal class PlaybackService : Service() {
             .setActions(actions)
             .setState(systemState, relativePosition(), if (current.phase == PlaybackPhase.PLAYING) current.playbackSpeed else 0f)
             .build())
-        if (foreground && (changedEntry || displayedPhase != current.phase)) {
+        if (foreground && !widgetStartingForeground && (changedEntry || displayedPhase != current.phase)) {
             notifications.notify(NOTIFICATION_ID, mediaNotification(song))
+        }
+        if (changedEntry || displayedPhase != current.phase) {
+            PlaybackWidgets.publish(this, song, current.canPause, artwork)
         }
         notifiedKey = entry.key
         displayedPhase = current.phase
