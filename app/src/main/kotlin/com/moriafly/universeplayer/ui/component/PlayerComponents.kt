@@ -4,8 +4,14 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -40,13 +46,15 @@ import com.moriafly.universeplayer.data.library.Song
 import com.moriafly.universeplayer.playback.DsdOutput
 import com.moriafly.universeplayer.playback.PlaybackFailure
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.icons.GlasmioIcon
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioListRowText
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import java.util.Locale
 
 @Composable
@@ -178,18 +186,47 @@ internal fun SongRow(
     onClick: () -> Unit,
     current: Boolean,
     modifier: Modifier = Modifier,
+    horizontalPadding: Dp = IosPageHorizontalPadding,
     options: @Composable () -> Unit,
 ) {
-    val detail = listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · ")
-    GlasmioListRow(
-        title = song.title,
-        modifier = modifier,
-        subtitle = detail.takeIf { it.isNotEmpty() },
-        titleColor = if (current) GlasmioTheme.colors.accent else Color.Unspecified,
-        leading = { Cover(song, Modifier.size(44.dp), pixels = 144, radius = 8.dp) },
-        trailing = options,
-        onClick = onClick,
-    )
+    val colors = GlasmioTheme.colors
+    val artworkSize = 48.dp
+    val verticalPadding = 6.dp
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(song, Modifier.size(artworkSize), pixels = 144, radius = 5.dp)
+        Row(
+            modifier = Modifier.weight(1f)
+                .heightIn(min = artworkSize + verticalPadding * 2)
+                .glasmioGroupedListSeparator(colors.separator)
+                .padding(vertical = verticalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                GlasmioListRowText(
+                    text = song.title,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = if (current) colors.accent else Color.Unspecified,
+                    maxLines = 1,
+                )
+                if (song.artist.isNotBlank()) {
+                    GlasmioListRowText(
+                        text = song.artist,
+                        modifier = Modifier.padding(end = 8.dp),
+                        secondary = true,
+                        maxLines = 1,
+                    )
+                }
+            }
+            options()
+        }
+    }
 }
 
 @Composable
