@@ -1,11 +1,13 @@
 package com.moriafly.universeplayer.ui.library
 
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -33,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -211,6 +216,7 @@ internal fun LibraryBrowser(
     }
 
     val showCover = detail.isNotBlank() && displayedSongs.isNotEmpty()
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val horizontalPadding = if (category == null) 0.dp else 20.dp
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         if (category != null) {
@@ -270,27 +276,7 @@ internal fun LibraryBrowser(
                         }
                         if (songs.isNotEmpty()) {
                             val recent = songs.sortedByDescending(Song::addedAtEpochMillis).take(10)
-                            item {
-                                PlayerText(stringResource(R.string.recently_added), style = GlasmioTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = IosPageHorizontalPadding)
-                                        .padding(top = 22.dp, bottom = 8.dp))
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = IosPageHorizontalPadding),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    items(recent, key = { it.id }) { song ->
-                                        Column(Modifier.size(width = 144.dp, height = 185.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { actions.play(recent, recent.indexOf(song), false) }) {
-                                            Cover(song, Modifier.fillMaxWidth().aspectRatio(1f))
-                                            PlayerText(song.title, modifier = Modifier.padding(top = 6.dp), maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis, style = GlasmioTheme.typography.titleSmall)
-                                            if (song.artist.isNotBlank()) PlayerText(song.artist, maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis, style = GlasmioTheme.typography.bodySmall)
-                                        }
-                                    }
-                                }
-                            }
+                            recentlyAdded(recent, landscape) { index -> actions.play(recent, index, false) }
                         }
                     }
                     links != null -> {
@@ -344,6 +330,69 @@ internal fun LibraryBrowser(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun LazyListScope.recentlyAdded(songs: List<Song>, landscape: Boolean, onPlay: (Int) -> Unit) {
+    item(key = "recently_added_title") {
+        PlayerText(
+            text = stringResource(R.string.recently_added),
+            modifier = Modifier.padding(horizontal = IosPageHorizontalPadding).padding(top = 22.dp, bottom = 8.dp),
+            style = GlasmioTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+
+    if (landscape) {
+        item(key = "recently_added_carousel") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = IosPageHorizontalPadding),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+                    RecentSongCard(song, onClick = { onPlay(index) }, modifier = Modifier.width(144.dp))
+                }
+            }
+        }
+    } else {
+        val columns = 2
+        itemsIndexed(songs.chunked(columns), key = { _, row -> row.first().id }) { rowIndex, row ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = IosPageHorizontalPadding, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                row.forEachIndexed { columnIndex, song ->
+                    RecentSongCard(
+                        song = song,
+                        onClick = { onPlay(rowIndex * columns + columnIndex) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (row.size < columns) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentSongCard(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)) {
+        Cover(song, Modifier.fillMaxWidth().aspectRatio(1f), pixels = 480)
+        PlayerText(
+            text = song.title,
+            modifier = Modifier.padding(top = 6.dp),
+            style = GlasmioTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (song.artist.isNotBlank()) {
+            PlayerText(
+                text = song.artist,
+                style = GlasmioTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
