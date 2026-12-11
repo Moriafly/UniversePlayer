@@ -29,6 +29,8 @@ import com.moriafly.universeplayer.data.playback.TransitionStyle
 import com.moriafly.universeplayer.data.settings.LibraryPreferences
 import com.moriafly.universeplayer.data.settings.PlayerBackgroundMode
 import com.moriafly.universeplayer.data.settings.SongSort
+import com.moriafly.universeplayer.data.settings.SpectrumColor
+import com.moriafly.universeplayer.data.settings.WaveformHeight
 import com.moriafly.universeplayer.data.settings.ThemeMode
 import com.moriafly.universeplayer.data.settings.playerBackgroundSpeeds
 import com.moriafly.universeplayer.playback.DsdOutput
@@ -45,6 +47,7 @@ import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerScreen
 import com.moriafly.universeplayer.ui.screen.player.PlaybackRateSheet
 import com.moriafly.universeplayer.ui.screen.player.playbackSpeedLabel
 import com.moriafly.universeplayer.ui.screen.queuemanager.QueueManagerScreen
+import com.moriafly.universeplayer.ui.screen.player.SpectrumStylePicker
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioButton
@@ -96,6 +99,18 @@ internal fun SettingsScreen(
                     SettingRow(R.string.player_background_speed, playbackSpeedLabel(preferences.playerBackgroundSpeed)) {
                         picker = R.string.player_background_speed
                     }
+                }
+                SettingSwitch(R.string.waveform_progress, preferences.waveformProgress) {
+                    onPreferences(preferences.copy(waveformProgress = it))
+                }
+                SettingRow(R.string.waveform_height, stringResource(preferences.waveformHeight.label)) {
+                    picker = R.string.waveform_height
+                }
+                SettingRow(R.string.spectrum_style, stringResource(preferences.spectrumStyle.label)) {
+                    picker = R.string.spectrum_style
+                }
+                SettingRow(R.string.spectrum_color, stringResource(preferences.spectrumColor.label)) {
+                    picker = R.string.spectrum_color
                 }
             }
         }
@@ -297,6 +312,25 @@ internal fun SettingsScreen(
             TransitionStyle.entries.forEach { style ->
                 DialogOption(style.label) {
                     onPreferences(preferences.copy(playback = preferences.playback.copy(transitionStyle = style)))
+                    dismiss()
+                }
+            }
+        }
+        R.string.waveform_height -> ChoiceDialog(picker, dismiss) {
+            for (height in WaveformHeight.entries) {
+                DialogOption(height.label) {
+                    onPreferences(preferences.copy(waveformHeight = height))
+                    dismiss()
+                }
+            }
+        }
+        R.string.spectrum_style -> SpectrumStylePicker(preferences.spectrumStyle, dismiss) {
+            onPreferences(preferences.copy(spectrumStyle = it))
+        }
+        R.string.spectrum_color -> ChoiceDialog(picker, dismiss) {
+            for (color in SpectrumColor.entries) {
+                DialogOption(color.label) {
+                    onPreferences(preferences.copy(spectrumColor = color))
                     dismiss()
                 }
             }
