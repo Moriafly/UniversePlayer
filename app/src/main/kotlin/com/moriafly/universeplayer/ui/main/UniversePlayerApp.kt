@@ -5,7 +5,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -53,9 +52,11 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -115,7 +116,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -297,24 +297,11 @@ private fun LibraryApp(
                 } else {
                     Modifier.windowInsetsPadding(bottomInsets).padding(horizontal = bottomNavigationInset)
                 }
-                Column(
+                Box(
                     Modifier.fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .then(barPadding),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (message != null || importing) {
-                        GlassSurface(modifier = Modifier.align(Alignment.CenterHorizontally), style = GlassSurfaceStyle.Navigation) {
-                            Row(
-                                Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (importing) GlasmioProgressIndicator(size = 16.dp)
-                                PlayerText(message ?: stringResource(R.string.importing))
-                            }
-                        }
-                    }
                     if (inlinePlayer) {
                         Row(
                             Modifier.fillMaxWidth(),
@@ -383,6 +370,13 @@ private fun LibraryApp(
                     Destination.SETTINGS -> PlayerSettings(
                         preferences, viewModel, service, listState, bottom,
                         onImport = { importMenu = true },
+                    )
+                }
+                if (message != null || importing) {
+                    AppNotice(
+                        message = message,
+                        importing = importing,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom),
                     )
                 }
             }
@@ -497,6 +491,26 @@ private fun LibraryApp(
     }
 
     details?.let { song -> SongDetails(song, viewModel) { details = null } }
+}
+
+@Composable
+private fun AppNotice(message: String?, modifier: Modifier = Modifier, importing: Boolean = false) {
+    GlassSurface(
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        style = GlassSurfaceStyle.Navigation,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (importing) GlasmioProgressIndicator(size = 16.dp)
+            PlayerText(message ?: stringResource(R.string.importing))
+        }
+    }
 }
 
 @Composable
