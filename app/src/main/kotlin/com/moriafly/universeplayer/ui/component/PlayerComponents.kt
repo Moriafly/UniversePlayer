@@ -204,8 +204,6 @@ internal fun OptionsMenu(
         expanded = open,
         onExpandedChange = { open = it },
         itemCount = itemCount,
-        keepAnchorVisible = plainAnchor,
-        morphFromAnchor = !plainAnchor,
         anchor = { expand ->
             if (plainAnchor) {
                 Box(
