@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "UniversePlayer"
-include(":app", ":player")
+include(":app", ":player", ":lyrics")
