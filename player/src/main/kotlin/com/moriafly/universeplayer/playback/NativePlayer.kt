@@ -21,6 +21,21 @@ internal object NativePlayer {
     external fun getDecoderReplayGain(handle: Long, levels: DoubleArray)
     external fun closeDecoder(handle: Long)
 
+    external fun openAudioAnalyzer(
+        decoder: Long,
+        rate: Int,
+        channels: Int,
+        fromDsd: Boolean,
+        expectedFrames: Long,
+        includeSpectrogram: Boolean,
+    ): Long
+    external fun measureAudioBlock(handle: Long, buffer: ByteBuffer, bytes: Int)
+    external fun finishAudioAnalysis(handle: Long, levels: DoubleArray): Long
+    external fun finishAudioSpectrogram(handle: Long, geometry: DoubleArray): ByteArray
+    external fun audioWaveformPeaks(handle: Long): FloatArray
+    external fun audioLoudnessBlocks(handle: Long): IntArray?
+    external fun closeAudioAnalyzer(handle: Long)
+
     external fun openConvolver(impulse: FloatArray, impulseChannels: Int, channels: Int, sampleRateHz: Int, gain: Float): Long
     external fun processConvolver(handle: Long, buffer: ByteBuffer, offset: Int, bytes: Int, wetMix: Float): Boolean
     external fun closeConvolver(handle: Long)

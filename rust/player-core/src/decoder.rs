@@ -26,6 +26,8 @@ unsafe extern "C" {
     fn up_decoder_close(decoder: *mut c_void);
     fn up_decoder_tag(decoder: *mut c_void, key: *const c_char) -> *const c_char;
     fn up_decoder_replay_gain(decoder: *mut c_void, levels: *mut f64);
+    fn up_decoder_channel_position(decoder: *mut c_void, index: u32) -> c_int;
+    fn up_decoder_integer_bits(decoder: *mut c_void) -> c_int;
     fn av_strerror(error: c_int, buffer: *mut c_char, size: usize) -> c_int;
 }
 
@@ -84,13 +86,25 @@ impl Decoder {
         if value.is_null() {
             return Ok(None);
         }
-        Ok(Some(unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned()))
+        Ok(Some(
+            unsafe { CStr::from_ptr(value) }
+                .to_string_lossy()
+                .into_owned(),
+        ))
     }
 
     pub(crate) fn replay_gain(&self) -> [f64; 4] {
         let mut levels = [f64::NAN; 4];
         unsafe { up_decoder_replay_gain(self.0.as_ptr(), levels.as_mut_ptr()) };
         levels
+    }
+
+    pub(crate) fn channel_position(&self, index: u32) -> c_int {
+        unsafe { up_decoder_channel_position(self.0.as_ptr(), index) }
+    }
+
+    pub(crate) fn integer_bits(&self) -> c_int {
+        unsafe { up_decoder_integer_bits(self.0.as_ptr()) }
     }
 }
 

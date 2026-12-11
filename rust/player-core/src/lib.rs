@@ -1,13 +1,18 @@
 #![cfg(target_os = "android")]
 
+mod audio_analysis;
 mod convolver;
 mod decoder;
+mod source_spectrogram;
 mod usb;
+mod waveform_peaks;
 
 use decoder::Decoder;
 use jni::JNIEnv;
-use jni::objects::{JByteBuffer, JDoubleArray, JFloatArray, JIntArray, JLongArray, JObject, JString};
-use jni::sys::{jboolean, jfloat, jint, jintArray, jlong, jstring};
+use jni::objects::{
+    JByteBuffer, JDoubleArray, JFloatArray, JIntArray, JLongArray, JObject, JString,
+};
+use jni::sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jintArray, jlong, jstring};
 use std::error::Error;
 use std::ffi::{c_double, c_int};
 use std::mem::size_of;
@@ -47,6 +52,152 @@ fn integers(env: &mut JNIEnv, array: &JIntArray) -> Result<Vec<jint>> {
     let mut values = vec![0; env.get_array_length(array)? as usize];
     env.get_int_array_region(array, 0, &mut values)?;
     Ok(values)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openAudioAnalyzer(
+    env: JNIEnv,
+    _receiver: JObject,
+    decoder: jlong,
+    rate: jint,
+    channels: jint,
+    from_dsd: jboolean,
+    expected_frames: jlong,
+    include_spectrogram: jboolean,
+) -> jlong {
+    call(env, |_| {
+        if !(1..=64).contains(&channels) {
+            return Err("The analysis requires a known number of channels".into());
+        }
+        if i64::from(rate) * i64::from(channels) > 3_072_000 {
+            return Err("The decoded format exceeds the loudness analysis memory limit".into());
+        }
+        let decoder = unsafe { &*(decoder as *const Decoder) };
+        let positions: Vec<_> = if from_dsd != 0 && channels == 2 {
+            vec![0, 1]
+        } else {
+            (0..channels as u32)
+                .map(|position| decoder.channel_position(position))
+                .collect()
+        };
+        let bits = if from_dsd == 0 {
+            decoder.integer_bits()
+        } else {
+            0
+        };
+        let analyzer = audio_analysis::AudioAnalyzer::new(
+            rate.try_into()?,
+            &positions,
+            bits,
+            expected_frames.try_into()?,
+            include_spectrogram != 0,
+        )?;
+        Ok(Box::into_raw(Box::new(analyzer)) as jlong)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_measureAudioBlock(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    buffer: JByteBuffer,
+    bytes: jint,
+) {
+    call(env, |env| {
+        let analyzer = unsafe { &mut *(handle as *mut audio_analysis::AudioAnalyzer) };
+        let bytes = usize::try_from(bytes)?;
+        let address = env.get_direct_buffer_address(&buffer)?.cast::<f32>();
+        if bytes > env.get_direct_buffer_capacity(&buffer)?
+            || bytes % (analyzer.channels() * size_of::<f32>()) != 0
+            || !address.is_aligned()
+        {
+            return Err("The analysis needs aligned, complete PCM frames".into());
+        }
+        let samples = unsafe { slice::from_raw_parts_mut(address, bytes / size_of::<f32>()) };
+        analyzer.add(samples)?;
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_finishAudioAnalysis(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    levels: JDoubleArray,
+) -> jlong {
+    call(env, |env| {
+        let analyzer = unsafe { &mut *(handle as *mut audio_analysis::AudioAnalyzer) };
+        let count = audio_analysis::SUMMARY_VALUES + analyzer.channels() * 3;
+        if env.get_array_length(&levels)? as usize != count {
+            return Err("Unexpected audio analysis result size".into());
+        }
+        let mut result = vec![f64::NAN; count];
+        let clipped = analyzer.finish(&mut result)?;
+        env.set_double_array_region(&levels, 0, &result)?;
+        Ok(clipped.try_into()?)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_finishAudioSpectrogram(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    geometry: JDoubleArray,
+) -> jbyteArray {
+    call(env, |env| {
+        let analyzer = unsafe { &mut *(handle as *mut audio_analysis::AudioAnalyzer) };
+        let (pixels, metadata) = analyzer
+            .spectrogram
+            .as_mut()
+            .ok_or("Spectrogram was not requested")?
+            .finish();
+        env.set_double_array_region(&geometry, 0, &metadata)?;
+        Ok(env.byte_array_from_slice(&pixels)?.into_raw())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_audioWaveformPeaks(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+) -> jfloatArray {
+    call(env, |env| {
+        let analyzer = unsafe { &*(handle as *const audio_analysis::AudioAnalyzer) };
+        let peaks = analyzer.waveform.peaks();
+        let result = env.new_float_array(peaks.len().try_into()?)?;
+        env.set_float_array_region(&result, 0, peaks)?;
+        Ok(result.into_raw())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_audioLoudnessBlocks(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+) -> jintArray {
+    call(env, |env| {
+        let analyzer = unsafe { &*(handle as *const audio_analysis::AudioAnalyzer) };
+        let Some(bins) = analyzer.loudness_blocks() else {
+            return Ok(std::ptr::null_mut());
+        };
+        let result = env.new_int_array(bins.len().try_into()?)?;
+        env.set_int_array_region(&result, 0, &bins)?;
+        Ok(result.into_raw())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_closeAudioAnalyzer(
+    _env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+) {
+    drop(unsafe { Box::from_raw(handle as *mut audio_analysis::AudioAnalyzer) });
 }
 
 #[unsafe(no_mangle)]

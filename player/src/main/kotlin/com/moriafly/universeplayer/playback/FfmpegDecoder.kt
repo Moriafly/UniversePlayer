@@ -67,6 +67,18 @@ internal class FfmpegDecoder private constructor(
         DoubleArray(4).also { NativePlayer.getDecoderReplayGain(handle, it) },
     )
 
+    val sourceSizeBytes: Long? get() = file.statSize.takeIf { it >= 0L }
+
+    fun tag(key: String): String? = NativePlayer.getDecoderTag(handle, key)
+
+    fun openAudioAnalyzer(format: DecodedFormat.Pcm, expectedFrames: Long, includeSpectrogram: Boolean): Long =
+        NativePlayer.openAudioAnalyzer(handle, format.sampleRateHz, format.channels, format.fromDsd, expectedFrames, includeSpectrogram)
+
+    fun replayGain(): ReplayGainLevels = ReplayGainLevels.read(
+        ::tag,
+        DoubleArray(4).also { NativePlayer.getDecoderReplayGain(handle, it) },
+    )
+
     fun read(buffer: ByteBuffer): Int {
         buffer.clear()
         val bytes = NativePlayer.readDecoder(handle, buffer)
@@ -91,6 +103,7 @@ internal class FfmpegDecoder private constructor(
             startPositionMillis: Long = 0,
             pcmOutput: DecodedFormat.Pcm? = null,
             outputSampleRateHz: Int = pcmOutput?.sampleRateHz ?: 0,
+            preserveSourcePcm: Boolean = false,
         ): FfmpegDecoder {
             val nativeFormat = LongArray(4)
             val file = resolver.openFileDescriptor(uri, "r", cancellation.providerSignal)
@@ -103,7 +116,7 @@ internal class FfmpegDecoder private constructor(
                     startPositionMillis = startPositionMillis,
                     format = nativeFormat,
                     outputSampleRateHz = outputSampleRateHz,
-                    outputChannels = pcmOutput?.channels ?: 0,
+                    outputChannels = if (preserveSourcePcm) -1 else pcmOutput?.channels ?: 0,
                 )
             } catch (error: Exception) {
                 try {

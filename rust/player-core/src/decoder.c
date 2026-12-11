@@ -207,28 +207,60 @@ static int configure_output(Decoder *decoder, int dsd, int raw_dsd,
     if (dsd && raw_dsd)
         return 0;
 
+    const int preserve_pcm = output_channels < 0 && !dsd;
     // Preserve the source rate where AudioTrack supports it. DSD's FFmpeg
     // rate counts bytes per channel, so halve it to keep the 44.1/48 kHz family.
-    while (decoder->output.pcm_sample_rate_hz > 192000)
+    while (!preserve_pcm && decoder->output.pcm_sample_rate_hz > 192000)
         decoder->output.pcm_sample_rate_hz /= 2;
-    if (channels > 2)
+    if (!preserve_pcm && channels > 2)
         decoder->output.channels = 2;
     if (output_rate > 0)
         decoder->output.pcm_sample_rate_hz = output_rate;
     if (output_channels > 0)
         decoder->output.channels = output_channels;
-    AVChannelLayout output_layout;
+    AVChannelLayout output_layout = {0};
     AVChannelLayout input_layout;
-    av_channel_layout_default(&output_layout, decoder->output.channels);
     av_channel_layout_default(&input_layout, channels);
     const AVChannelLayout *layout = frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC
         ? &input_layout : &frame->ch_layout;
-    status = swr_alloc_set_opts2(&decoder->resampler,
-                                &output_layout, AV_SAMPLE_FMT_FLT, decoder->output.pcm_sample_rate_hz,
-                                layout, frame->format, rate, 0, NULL);
+    if (preserve_pcm) {
+        status = av_channel_layout_copy(&output_layout, layout);
+    } else {
+        av_channel_layout_default(&output_layout, decoder->output.channels);
+    }
+    if (status >= 0) {
+        status = swr_alloc_set_opts2(&decoder->resampler,
+                                    &output_layout, AV_SAMPLE_FMT_FLT, decoder->output.pcm_sample_rate_hz,
+                                    layout, frame->format, rate, 0, NULL);
+    }
     av_channel_layout_uninit(&output_layout);
     av_channel_layout_uninit(&input_layout);
     return status < 0 ? status : swr_init(decoder->resampler);
+}
+
+int up_decoder_channel_position(const Decoder *decoder, unsigned int index)
+{
+    if (decoder->input_layout.order != AV_CHANNEL_ORDER_UNSPEC)
+        return av_channel_layout_channel_from_index(&decoder->input_layout, index);
+    AVChannelLayout layout;
+    av_channel_layout_default(&layout, decoder->input_layout.nb_channels);
+    const int position = av_channel_layout_channel_from_index(&layout, index);
+    av_channel_layout_uninit(&layout);
+    return position;
+}
+
+int up_decoder_integer_bits(const Decoder *decoder)
+{
+    switch (av_get_packed_sample_fmt(decoder->input_format)) {
+        case AV_SAMPLE_FMT_U8:
+        case AV_SAMPLE_FMT_S16:
+        case AV_SAMPLE_FMT_S32:
+        case AV_SAMPLE_FMT_S64:
+            return decoder->codec->bits_per_raw_sample > 0 ? decoder->codec->bits_per_raw_sample
+                : av_get_exact_bits_per_sample(decoder->codec->codec_id);
+        default:
+            return 0;
+    }
 }
 
 static int receive_audio(Decoder *decoder)
