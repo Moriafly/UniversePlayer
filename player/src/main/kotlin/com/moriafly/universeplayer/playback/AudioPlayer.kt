@@ -63,6 +63,8 @@ class AudioPlayer(
     )
     val state = mutableState.asStateFlow()
     @Volatile private var equalizerProfile = EqualizerProfile()
+    @Volatile private var convolutionSettings = ConvolutionSettings()
+    @Volatile private var crossfeedSettings = CrossfeedSettings()
     @Volatile private var replayGainSettings = ReplayGainSettings()
     @Volatile private var requestedRate = PlaybackRate()
     @Volatile private var upcomingTransition: TrackTransition? = null
@@ -245,12 +247,20 @@ class AudioPlayer(
         replayGainSettings = settings
     }
 
+    fun setCrossfeed(settings: CrossfeedSettings) {
+        crossfeedSettings = settings
+    }
+
     fun setMeasuredReplayGain(measured: MeasuredReplayGain?) {
         sourceReplayGain = measured
         session?.let {
             it.measuredReplayGain = measured
             it.currentInput?.measuredReplayGain = measured
         }
+    }
+
+    fun setConvolution(settings: ConvolutionSettings) {
+        convolutionSettings = settings
     }
 
     fun setPlaybackRate(rate: PlaybackRate) {
@@ -529,13 +539,19 @@ class AudioPlayer(
             is DecodedFormat.Dsd -> PlaybackFailure.USB_STREAM
         }
         try {
-            render(
-                active = active,
-                output = output,
-                outputFailure = failure,
-                initial = initial,
-                transitions = transitions,
-            )
+            val convolver = (output.format as? PlaybackFormat.Pcm)?.let { format ->
+                PcmConvolver(CoroutineScope(currentCoroutineContext()), context.contentResolver, format)
+            }
+            convolver.use {
+                render(
+                    active = active,
+                    output = output,
+                    outputFailure = failure,
+                    initial = initial,
+                    transitions = transitions,
+                    convolver = convolver,
+                )
+            }
             return output.format
         } finally {
             withContext(NonCancellable) {
@@ -554,9 +570,11 @@ class AudioPlayer(
         outputFailure: PlaybackFailure,
         initial: PlaybackInput,
         transitions: PcmTransitions?,
+        convolver: PcmConvolver?,
     ) {
         val pcmFormat = output.format as? PlaybackFormat.Pcm
         val equalizer = pcmFormat?.let(::PcmEqualizer)
+        val crossfeed = PcmCrossfeed.forOutput(output.format, crossfeedSettings)
         val pcmOutput = output as? PcmOutput
         var buffer: ByteBuffer? = null
         var bufferInput: PlaybackInput? = null
@@ -572,10 +590,15 @@ class AudioPlayer(
             lastOutputPosition = position
             return renderedMillis.toLong()
         }
+        fun applyEffects(data: ByteBuffer, amplitude: Double, mixed: Boolean) {
+            val reverberating = convolver?.apply(data, convolutionSettings) == true
+            val crossfeedApplied = crossfeed?.apply(data, crossfeedSettings) == true
+            equalizer?.apply(data, equalizerProfile, amplitude, forceClamp = mixed || reverberating || crossfeedApplied)
+        }
         suspend fun stage(data: ByteBuffer, owner: PlaybackInput?) {
             val settings = replayGainSettings
             val amplitude = transitions?.process(data, upcomingTransition, settings) ?: initial.gainAmplitude(settings)
-            equalizer?.apply(data, equalizerProfile, amplitude, forceClamp = transitions?.mixedBuffer == true)
+            applyEffects(data, amplitude, mixed = transitions?.mixedBuffer == true)
             buffer = data
             bufferInput = owner
         }
@@ -689,7 +712,7 @@ class AudioPlayer(
                             } else {
                                 val tail = transitions?.continueAfterEof(replayGainSettings)
                                 if (tail != null) {
-                                    equalizer?.apply(tail, equalizerProfile, 1.0, forceClamp = true)
+                                    applyEffects(tail, amplitude = 1.0, mixed = true)
                                     buffer = tail
                                 } else if (result.exceptionOrNull() != null ||
                                     transitions?.appendGaplessAtEof(upcomingTransition) != true
