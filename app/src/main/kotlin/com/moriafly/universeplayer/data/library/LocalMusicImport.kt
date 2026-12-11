@@ -155,9 +155,10 @@ internal class LocalMusicImport(
 
     private suspend fun import(sources: List<AudioSource>): ImportResult {
         var imported = 0
+        val reconnect = library.hasFilesToReconnect()
         for (source in sources) {
             try {
-                index(source)
+                index(source, reconnect)
                 imported++
             } catch (error: CancellationException) {
                 throw error
@@ -168,10 +169,21 @@ internal class LocalMusicImport(
         return ImportResult(imported, sources.size - imported)
     }
 
-    private suspend fun index(source: AudioSource): UUID {
+    private suspend fun index(source: AudioSource, reconnect: Boolean = false): UUID {
         val metadata = metadata(source)
         val aliases = fileIdentity.aliasesFor(source.uri)
         val known = library.getFilesForAliases(aliases)
+        if (reconnect && known.isEmpty()) {
+            val signature = fileIdentity.reconnectSignature(source.uri)
+            if (signature != null) {
+                val matches = library.getFilesToReconnect(signature)
+                val file = matches.singleOrNull { it.relativePath == metadata.fileDetails.relativePath }
+                    ?: matches.singleOrNull()
+                if (file != null) {
+                    library.reconnectAudioFile(file.id, metadata, aliases)?.let { return it }
+                }
+            }
+        }
         val preferred = known.firstOrNull { it.uri == metadata.audioUri || fileIdentity.canRead(it.uri.toUri()) }
         return library.indexTrack(
             metadata = metadata,

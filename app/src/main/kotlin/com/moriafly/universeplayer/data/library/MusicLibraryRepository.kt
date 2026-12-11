@@ -254,6 +254,24 @@ internal class MusicLibraryRepository(
 
     suspend fun getFilesForAliases(uris: List<String>) = dao.getFilesForAliases(uris)
 
+    fun observeFilesToReconnect() = dao.observeFilesToReconnect()
+
+    suspend fun hasFilesToReconnect() = dao.hasFilesToReconnect()
+
+    suspend fun getFilesToReconnect(signature: String) = dao.getFilesToReconnect(signature)
+
+    suspend fun reconnectAudioFile(id: UUID, metadata: TrackMetadata, aliases: List<String>): UUID? = database.withTransaction {
+        val file = dao.getAudioFile(id)?.takeIf { it.uri.startsWith(UnavailableAudioPrefix) } ?: return@withTransaction null
+        val track = dao.getTracksForFile(id).firstOrNull() ?: return@withTransaction null
+        if (dao.findAudioFile(metadata.audioUri) != null || dao.getFilesForAliases(aliases).isNotEmpty()) {
+            return@withTransaction null
+        }
+        val connected = metadata.toAudioFile(id).copy(reconnectSignature = file.reconnectSignature)
+        dao.upsertAudioFile(connected)
+        dao.upsertAudioFileAliases(aliases.map { AudioFileAlias(it, id) })
+        track.id
+    }
+
     suspend fun registerExistingFileAliases(fileId: UUID, aliases: List<String>) = database.withTransaction {
         val file = dao.getAudioFile(fileId) ?: return@withTransaction
         val known = dao.getFilesForAliases(aliases)

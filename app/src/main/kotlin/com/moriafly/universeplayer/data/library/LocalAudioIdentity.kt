@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 
 internal const val UnavailableAudioPrefix = "universe-library:"
 
@@ -29,6 +31,31 @@ internal class LocalAudioIdentity(private val context: Context) {
 
     fun canRead(uri: Uri): Boolean =
         runCatching { resolver.openFileDescriptor(uri, "r")?.use { true } ?: false }.getOrDefault(false)
+
+    /** A portable signature over the byte length and three regions of a seekable audio file. */
+    fun reconnectSignature(uri: Uri): String? = runCatching {
+        resolver.openAssetFileDescriptor(uri, "r")?.use { document ->
+            val length = document.length
+            if (length <= 0L) return@use null
+            val blockSize = minOf(length, 16_384L).toInt()
+            val end = length - blockSize
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update(ByteBuffer.allocate(Long.SIZE_BYTES).putLong(length).array())
+            document.createInputStream().use reading@ { input ->
+                val channel = input.channel
+                val block = ByteBuffer.allocate(blockSize)
+                for (offset in listOf(0L, end / 2, end).distinct()) {
+                    block.clear()
+                    channel.position(document.startOffset + offset)
+                    while (block.hasRemaining()) {
+                        if (channel.read(block) <= 0) return@reading null
+                    }
+                    digest.update(block.array())
+                }
+                digest.digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+            }
+        }
+    }.getOrNull()
 
     private fun canonicalMediaAlias(uri: Uri): String? {
         val id = uri.lastPathSegment?.toLongOrNull() ?: return null

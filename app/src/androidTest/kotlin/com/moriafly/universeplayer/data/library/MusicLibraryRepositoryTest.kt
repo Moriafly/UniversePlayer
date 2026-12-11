@@ -216,6 +216,38 @@ class MusicLibraryRepositoryTest {
     }
 
     @Test
+    fun reconnectingRestoredAudioKeepsTheOriginalTrackAndItsLibraryState() = runBlocking {
+        val saved = metadata("saved.flac").copy(
+            audioUri = "universe-library:fixture",
+            title = "Title in backup",
+            tags = TrackTags.Unknown.copy(synchronizedLyrics = "[00:01]Saved line"),
+        )
+        val trackId = library.indexTrack(saved)
+        val fileId = checkNotNull(library.getTrack(trackId)).audioFileId
+        val file = checkNotNull(library.getAudioFile(fileId))
+        database.musicLibraryDao().upsertAudioFile(file.copy(reconnectSignature = "fixture-signature"))
+        val playlist = Playlist(UUID.randomUUID(), "Saved playlist")
+        library.createPlaylist(playlist, listOf(trackId))
+        library.toggleFavorite(trackId)
+        assertEquals(fileId, library.getFilesToReconnect("fixture-signature").single().id)
+
+        val relocated = metadata("relocated.flac").copy(
+            fileDetails = AudioFileDetails.Unknown.copy(displayName = "relocated.flac", relativePath = "New directory"),
+        )
+        assertEquals(trackId, library.reconnectAudioFile(fileId, relocated, listOf(relocated.audioUri)))
+
+        val song = library.observeSongs().first().single()
+        assertEquals(trackId, song.id)
+        assertEquals("Title in backup", song.title)
+        assertEquals(relocated.audioUri, song.uri)
+        assertEquals("New directory", song.folder)
+        assertTrue(song.isFavorite)
+        assertEquals("[00:01]Saved line", library.getTrack(trackId)?.synchronizedLyrics)
+        assertEquals(listOf(trackId), library.getPlaylistsWithEntries().single().trackIds)
+        assertFalse(library.hasFilesToReconnect())
+    }
+
+    @Test
     fun playlistSyncChecksForConcurrentChangesAndRetainsDeletedPlaylistHistory() = runBlocking {
         val first = library.indexTrack(metadata("sync-first.flac"))
         val second = library.indexTrack(metadata("sync-second.flac"))

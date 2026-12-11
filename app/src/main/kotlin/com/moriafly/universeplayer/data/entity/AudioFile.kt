@@ -1,5 +1,6 @@
 package com.moriafly.universeplayer.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -7,7 +8,7 @@ import java.util.UUID
 
 @Entity(
     tableName = "audio_files",
-    indices = [Index(value = ["uri"], unique = true)],
+    indices = [Index(value = ["uri"], unique = true), Index("reconnectSignature")],
 )
 internal data class AudioFile(
     @PrimaryKey val id: UUID,
@@ -27,4 +28,6 @@ internal data class AudioFile(
     val scannedAtEpochMillis: Long,
     val contentSha256: String,
     val eTag: String,
+    @ColumnInfo(defaultValue = "''")
+    val reconnectSignature: String = "",
 )

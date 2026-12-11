@@ -313,6 +313,15 @@ internal interface MusicLibraryDao {
     )
     suspend fun getFilesForAliases(uris: List<String>): List<AudioFile>
 
+    @Query("SELECT COUNT(*) FROM audio_files WHERE uri LIKE 'universe-library:%'")
+    fun observeFilesToReconnect(): Flow<Int>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM audio_files WHERE uri LIKE 'universe-library:%' AND reconnectSignature != '')")
+    suspend fun hasFilesToReconnect(): Boolean
+
+    @Query("SELECT * FROM audio_files WHERE reconnectSignature = :signature AND uri LIKE 'universe-library:%'")
+    suspend fun getFilesToReconnect(signature: String): List<AudioFile>
+
     @Upsert
     suspend fun upsertAudioFileAliases(aliases: List<AudioFileAlias>)
 
