@@ -8,6 +8,7 @@ import com.moriafly.universeplayer.data.library.Song
 import com.moriafly.universeplayer.ui.component.library.LibraryActions
 import com.moriafly.universeplayer.ui.screen.album.AlbumScreen
 import com.moriafly.universeplayer.ui.screen.artist.ArtistScreen
+import com.moriafly.universeplayer.ui.screen.duplicates.DuplicateSongsScreen
 import com.moriafly.universeplayer.ui.screen.folder.FolderScreen
 import com.moriafly.universeplayer.ui.screen.genre.GenreScreen
 import com.moriafly.universeplayer.ui.screen.playlist.PlaylistScreen
@@ -99,6 +100,9 @@ internal fun LibraryNavigation(
             onPlaylistDelete = onPlaylistDelete,
         )
         LibraryCategory.FAVORITES -> FavoritesScreen(songs, currentId, actions, listState, bottomPadding, onBack)
+        LibraryCategory.DUPLICATES -> DuplicateSongsScreen(currentId, listState, bottomPadding, onBack, onPlay = {
+            actions.play(listOf(it), 0, false)
+        })
         LibraryCategory.HISTORY -> HistoryScreen(songs, currentId, actions, listState, bottomPadding, onBack)
         LibraryCategory.MOST_PLAYED -> MostPlayedScreen(songs, currentId, actions, listState, bottomPadding, onBack)
     }

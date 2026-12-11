@@ -52,6 +52,7 @@ internal enum class LibraryCategory(val key: String, val title: Int, val symbol:
     MOST_PLAYED("most-played", R.string.most_played, "music.note"),
     GENRES("genres", R.string.genres, "square.stack.fill"),
     FOLDERS("folders", R.string.folders, "folder"),
+    DUPLICATES("duplicates", R.string.possible_duplicates, "doc.on.doc"),
 }
 
 @Composable

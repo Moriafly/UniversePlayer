@@ -372,4 +372,26 @@
     <string name="lyrics_clear_timestamp">清除时间</string>
     <string name="lyrics_stamp_outside_range">该时间与其他行重叠，或超出有效对时范围</string>
     <string name="lyrics_line_selection">第 %1$d 行，共 %2$d 行</string>
+    <string name="possible_duplicates">疑似重复歌曲</string>
+    <string name="no_possible_duplicates">未发现疑似重复歌曲</string>
+    <string name="duplicate_keep_instructions">每组至少保留一个版本</string>
+    <string name="duplicate_audition_hint">点按版本试听，勾选要保留的版本</string>
+    <string name="duplicate_keep_version">保留此版本</string>
+    <string name="duplicate_uncheck_version">将此版本标记为待移除</string>
+    <string name="duplicate_keep_recommended">保留推荐版本</string>
+    <string name="duplicate_keep_all">保留所有版本</string>
+    <string name="duplicate_remove_selected">确认待移除的版本</string>
+    <string name="duplicate_remove">从资料库移除</string>
+    <string name="duplicate_working">正在处理…</string>
+    <string name="duplicate_catalog_changed">资料库已更新，请重新确认各组版本</string>
+    <string name="duplicate_remove_details">设备上的音频文件会保留。歌单、收藏和收听历史将关联到保留的版本</string>
+    <plurals name="duplicate_remove_title">
+        <item quantity="other">移除 %d 个版本？</item>
+    </plurals>
+    <plurals name="duplicate_removed">
+        <item quantity="other">已从资料库移除 %d 个版本</item>
+    </plurals>
+    <plurals name="duplicate_marked">
+        <item quantity="other">%d 个版本待移除</item>
+    </plurals>
 </resources>

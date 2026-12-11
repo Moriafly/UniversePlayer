@@ -380,4 +380,30 @@
     <string name="lyrics_clear_timestamp">Clear timestamp</string>
     <string name="lyrics_stamp_outside_range">This timestamp overlaps another line or is outside the valid timing range</string>
     <string name="lyrics_line_selection">Line %1$d of %2$d</string>
+    <string name="possible_duplicates">Possible duplicates</string>
+    <string name="no_possible_duplicates">No matching songs found</string>
+    <string name="duplicate_keep_instructions">Keep at least one version in each group</string>
+    <string name="duplicate_audition_hint">Tap a version to listen. Check the versions you want to keep</string>
+    <string name="duplicate_keep_version">Keep this version</string>
+    <string name="duplicate_uncheck_version">Mark this version for removal</string>
+    <string name="duplicate_keep_recommended">Keep recommended versions</string>
+    <string name="duplicate_keep_all">Keep all versions</string>
+    <string name="duplicate_remove_selected">Review removals</string>
+    <string name="duplicate_remove">Remove from library</string>
+    <string name="duplicate_working">Working…</string>
+    <string name="duplicate_catalog_changed">Your library changed. Review the groups again</string>
+    <string name="duplicate_remove_details">Audio files stay on your device. Playlists, favorites, and listening history use the retained version</string>
+    <string name="duplicate_bitrate" translatable="false">%1$,d kbps</string>
+    <plurals name="duplicate_remove_title">
+        <item quantity="one">Remove %d version?</item>
+        <item quantity="other">Remove %d versions?</item>
+    </plurals>
+    <plurals name="duplicate_removed">
+        <item quantity="one">Removed %d version from the library</item>
+        <item quantity="other">Removed %d versions from the library</item>
+    </plurals>
+    <plurals name="duplicate_marked">
+        <item quantity="one">%d version marked for removal</item>
+        <item quantity="other">%d versions marked for removal</item>
+    </plurals>
 </resources>
