@@ -106,9 +106,17 @@ internal class LocalLibraryBackup(private val context: Context) {
                 BackupPreview(
                     storage = storage,
                     createdAt = manifest.getLong("createdAt"),
-                    songs = database.count("SELECT COUNT(*) FROM tracks"),
+                    songs = database.count("SELECT COUNT(*) FROM tracks WHERE id NOT IN (SELECT oldTrackId FROM track_redirects)"),
                     playlists = database.count("SELECT COUNT(*) FROM playlists"),
-                    filesToReconnect = database.count("SELECT COUNT(*) FROM audio_files WHERE uri LIKE 'universe-library:%'"),
+                    filesToReconnect = database.count(
+                        """
+                        SELECT COUNT(*) FROM audio_files
+                        WHERE uri LIKE 'universe-library:%' AND EXISTS (
+                            SELECT 1 FROM tracks WHERE tracks.audioFileId = audio_files.id
+                                AND tracks.id NOT IN (SELECT oldTrackId FROM track_redirects)
+                        )
+                        """.trimIndent(),
+                    ),
                 )
             }
         } catch (error: Exception) {

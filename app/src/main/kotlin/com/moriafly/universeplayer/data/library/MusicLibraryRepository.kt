@@ -40,6 +40,22 @@ internal class MusicLibraryRepository(
     fun observePlaylistEntries() = dao.observePlaylistEntries()
     fun observeTrackRedirects() = dao.observeTrackRedirects()
 
+    suspend fun getSong(id: UUID): Song? = dao.getSong(resolveTrackId(id))
+
+    suspend fun removeDuplicates(choices: List<DuplicateRemoval>): Int = database.withTransaction {
+        if (choices.isEmpty()) return@withTransaction 0
+        val groups = findPossibleDuplicates(dao.getSongs()).mapTo(hashSetOf()) { group -> group.mapTo(hashSetOf(), Song::id) }
+        if (choices.any { !groups.remove(it.members) }) return@withTransaction 0
+        for (choice in choices) {
+            for (id in choice.removed) {
+                val source = checkNotNull(dao.getTrack(id))
+                val retained = checkNotNull(dao.getTrack(choice.preferred))
+                mergeTrackState(source, retained)
+            }
+        }
+        choices.sumOf { it.removed.size }
+    }
+
     fun observeSmartPlaylist(rules: SmartPlaylistRules) = combine(
         dao.observeSongs().distinctUntilChanged(),
         if (rules.usesGenres) dao.observeSongGenres().distinctUntilChanged() else flowOf(emptyList()),
@@ -411,6 +427,23 @@ internal class MusicLibraryRepository(
     }
 
     private suspend fun mergeTrackInto(duplicate: Track, retained: Track) {
+        val retainedTarget = dao.getTrackRedirect(retained.id)
+        val duplicateTarget = dao.getTrackRedirect(duplicate.id)
+        when {
+            retainedTarget == duplicate.id -> {
+                dao.deleteTrackRedirect(retained.id)
+                mergeTrackState(duplicate, retained)
+            }
+            retainedTarget != null -> mergeTrackState(duplicate, checkNotNull(dao.getTrack(retainedTarget)))
+            duplicateTarget != null && duplicateTarget != retained.id -> {
+                mergeTrackState(retained, checkNotNull(dao.getTrack(duplicateTarget)))
+                mergeTrackState(duplicate, checkNotNull(dao.getTrack(duplicateTarget)))
+            }
+            else -> mergeTrackState(duplicate, retained)
+        }
+    }
+
+    private suspend fun mergeTrackState(duplicate: Track, retained: Track) {
         dao.upsertTrack(
             retained.copy(
                 addedAtEpochMillis = minOf(retained.addedAtEpochMillis, duplicate.addedAtEpochMillis),
@@ -424,9 +457,11 @@ internal class MusicLibraryRepository(
             entry.copy(trackId = retained.id, position = minOf(entry.position, current?.position ?: entry.position))
         }
         dao.updatePlaylistEntries(memberships)
+        dao.clearPlaylistsForTrack(duplicate.id)
         val sourceState = dao.getTrackUserState(duplicate.id)
         if (sourceState != null) {
             dao.upsertTrackUserState(mergeUserState(retained.id, dao.getTrackUserState(retained.id), sourceState))
+            dao.clearUserStateForTrack(duplicate.id)
         }
         dao.moveTrackRedirects(duplicate.id, retained.id)
         dao.upsertTrackRedirect(TrackRedirect(duplicate.id, retained.id))

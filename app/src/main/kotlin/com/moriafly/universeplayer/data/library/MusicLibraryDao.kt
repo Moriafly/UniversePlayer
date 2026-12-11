@@ -25,6 +25,8 @@ import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
+private const val REDIRECTED_TRACK_IDS = "(SELECT oldTrackId FROM track_redirects)"
+
 private const val TRACK_WITH_FILE = """
     SELECT tracks.id, tracks.title, audio_files.uri, tracks.sourceStreamIndex,
         tracks.startPositionMillis, tracks.durationMillis, tracks.addedAtEpochMillis
@@ -43,7 +45,7 @@ private const val SONGS_WITH_USER_STATE = """
         COALESCE(albums.title, '') AS album, albums.id AS albumId,
         COALESCE(album_tracks.trackNumber, 0) AS trackNumber,
         COALESCE(album_tracks.discNumber, 0) AS discNumber,
-        tracks.durationMillis, tracks.startPositionMillis, tracks.addedAtEpochMillis,
+        tracks.durationMillis, tracks.startPositionMillis, tracks.addedAtEpochMillis, tracks.bitRateBps,
         COALESCE(track_user_state.isFavorite, 0) AS isFavorite,
         COALESCE(track_user_state.lastPlayedAtEpochMillis, 0) AS lastPlayedAtEpochMillis,
         COALESCE(track_user_state.playCount, 0) AS playCount,
@@ -53,12 +55,15 @@ private const val SONGS_WITH_USER_STATE = """
     LEFT JOIN album_tracks ON album_tracks.trackId = tracks.id
     LEFT JOIN albums ON albums.id = album_tracks.albumId
     LEFT JOIN track_user_state ON track_user_state.trackId = tracks.id
-    ORDER BY tracks.title COLLATE NOCASE, tracks.id
+    WHERE tracks.id NOT IN $REDIRECTED_TRACK_IDS
 """
+
+private const val SONGS_BY_TITLE = "$SONGS_WITH_USER_STATE ORDER BY tracks.title COLLATE NOCASE, tracks.id"
 
 private const val SONG_GENRES = """
     SELECT track_genres.trackId, genres.name
     FROM track_genres JOIN genres ON genres.id = track_genres.genreId
+    WHERE track_genres.trackId NOT IN $REDIRECTED_TRACK_IDS
 """
 
 internal data class SongGenre(val trackId: UUID, val name: String)
@@ -80,6 +85,7 @@ internal data class Song(
     val lastPlayedAtEpochMillis: Long,
     val playCount: Long,
     val artworkRevision: Long,
+    val bitRateBps: Long = 0,
 )
 
 internal data class LibraryTrack(
@@ -109,10 +115,13 @@ internal data class LibraryArtistCredit(
 
 @Dao
 internal interface MusicLibraryDao {
-    @Query(SONGS_WITH_USER_STATE)
+    @Query(SONGS_BY_TITLE)
     fun observeSongs(): Flow<List<Song>>
 
-    @Query(SONGS_WITH_USER_STATE)
+    @Query("$SONGS_WITH_USER_STATE AND tracks.id = :id")
+    suspend fun getSong(id: UUID): Song?
+
+    @Query(SONGS_BY_TITLE)
     suspend fun getSongs(): List<Song>
 
     @Query(SONG_GENRES)
@@ -172,13 +181,14 @@ internal interface MusicLibraryDao {
     @Query("SELECT * FROM track_user_state WHERE trackId = :id")
     suspend fun getTrackUserState(id: UUID): TrackUserState?
 
-    @Query("$TRACK_WITH_FILE ORDER BY tracks.addedAtEpochMillis, tracks.id LIMIT :limit")
+    @Query("$TRACK_WITH_FILE WHERE tracks.id NOT IN $REDIRECTED_TRACK_IDS ORDER BY tracks.addedAtEpochMillis, tracks.id LIMIT :limit")
     suspend fun getTracks(limit: Int): List<LibraryTrack>
 
     @Query(
         """
         $TRACK_WITH_FILE
         WHERE (tracks.addedAtEpochMillis, tracks.id) > (:addedAtEpochMillis, :trackId)
+            AND tracks.id NOT IN $REDIRECTED_TRACK_IDS
         ORDER BY tracks.addedAtEpochMillis, tracks.id
         LIMIT :limit
         """
@@ -197,7 +207,7 @@ internal interface MusicLibraryDao {
     @Query(
         """
         SELECT albums.* FROM albums
-        WHERE EXISTS (SELECT 1 FROM album_tracks WHERE albumId = albums.id)
+        WHERE EXISTS (SELECT 1 FROM album_tracks WHERE albumId = albums.id AND trackId NOT IN $REDIRECTED_TRACK_IDS)
         ORDER BY title COLLATE NOCASE, id
         """
     )
@@ -206,11 +216,11 @@ internal interface MusicLibraryDao {
     @Query(
         """
         SELECT artists.* FROM artists
-        WHERE EXISTS (SELECT 1 FROM track_artists WHERE artistId = artists.id)
+        WHERE EXISTS (SELECT 1 FROM track_artists WHERE artistId = artists.id AND trackId NOT IN $REDIRECTED_TRACK_IDS)
             OR EXISTS (
                 SELECT 1 FROM album_artists
                 JOIN album_tracks USING (albumId)
-                WHERE artistId = artists.id
+                WHERE artistId = artists.id AND album_tracks.trackId NOT IN $REDIRECTED_TRACK_IDS
             )
         ORDER BY name COLLATE NOCASE, id
         """
@@ -220,7 +230,7 @@ internal interface MusicLibraryDao {
     @Query(
         """
         SELECT genres.* FROM genres
-        WHERE EXISTS (SELECT 1 FROM track_genres WHERE genreId = genres.id)
+        WHERE EXISTS (SELECT 1 FROM track_genres WHERE genreId = genres.id AND trackId NOT IN $REDIRECTED_TRACK_IDS)
         ORDER BY name COLLATE NOCASE, id
         """
     )
@@ -230,7 +240,7 @@ internal interface MusicLibraryDao {
         """
         $TRACK_WITH_FILE
         JOIN album_tracks ON album_tracks.trackId = tracks.id
-        WHERE album_tracks.albumId = :albumId
+        WHERE album_tracks.albumId = :albumId AND tracks.id NOT IN $REDIRECTED_TRACK_IDS
         ORDER BY album_tracks.discNumber, album_tracks.trackNumber, album_tracks.trackId
         """
     )
@@ -242,7 +252,7 @@ internal interface MusicLibraryDao {
         WHERE albums.id IN (
             SELECT albumId FROM album_artists WHERE artistId = :artistId AND role IN ('PRIMARY', 'FEATURED')
         )
-          AND EXISTS (SELECT 1 FROM album_tracks WHERE albumId = albums.id)
+          AND EXISTS (SELECT 1 FROM album_tracks WHERE albumId = albums.id AND trackId NOT IN $REDIRECTED_TRACK_IDS)
         ORDER BY title COLLATE NOCASE, id
         """
     )
@@ -254,7 +264,7 @@ internal interface MusicLibraryDao {
         WHERE albums.id IN (
             SELECT album_tracks.albumId FROM track_artists
             JOIN album_tracks USING (trackId)
-            WHERE track_artists.artistId = :artistId
+            WHERE track_artists.artistId = :artistId AND track_artists.trackId NOT IN $REDIRECTED_TRACK_IDS
         )
         ORDER BY title COLLATE NOCASE, id
         """
@@ -265,6 +275,7 @@ internal interface MusicLibraryDao {
         """
         $TRACK_WITH_FILE
         WHERE tracks.id IN (SELECT trackId FROM track_artists WHERE artistId = :artistId)
+            AND tracks.id NOT IN $REDIRECTED_TRACK_IDS
         ORDER BY tracks.addedAtEpochMillis, tracks.id
         """
     )
@@ -274,7 +285,7 @@ internal interface MusicLibraryDao {
         """
         $TRACK_WITH_FILE
         JOIN track_genres ON track_genres.trackId = tracks.id
-        WHERE track_genres.genreId = :genreId
+        WHERE track_genres.genreId = :genreId AND tracks.id NOT IN $REDIRECTED_TRACK_IDS
         ORDER BY tracks.addedAtEpochMillis, tracks.id
         """
     )
@@ -313,7 +324,15 @@ internal interface MusicLibraryDao {
     )
     suspend fun getFilesForAliases(uris: List<String>): List<AudioFile>
 
-    @Query("SELECT COUNT(*) FROM audio_files WHERE uri LIKE 'universe-library:%'")
+    @Query(
+        """
+        SELECT COUNT(*) FROM audio_files
+        WHERE uri LIKE 'universe-library:%'
+            AND EXISTS (
+                SELECT 1 FROM tracks WHERE tracks.audioFileId = audio_files.id AND tracks.id NOT IN $REDIRECTED_TRACK_IDS
+            )
+        """,
+    )
     fun observeFilesToReconnect(): Flow<Int>
 
     @Query("SELECT EXISTS(SELECT 1 FROM audio_files WHERE uri LIKE 'universe-library:%' AND reconnectSignature != '')")
@@ -331,8 +350,11 @@ internal interface MusicLibraryDao {
     @Query("SELECT * FROM tracks WHERE audioFileId = :audioFileId ORDER BY addedAtEpochMillis, id")
     suspend fun getTracksForFile(audioFileId: UUID): List<Track>
 
-    @Query("SELECT * FROM playlist_entries WHERE trackId = :trackId")
-    suspend fun getPlaylistEntriesForTrack(trackId: UUID): List<PlaylistEntry>
+    @Query("DELETE FROM playlist_entries WHERE trackId = :trackId")
+    suspend fun clearPlaylistsForTrack(trackId: UUID)
+
+    @Query("DELETE FROM track_user_state WHERE trackId = :trackId")
+    suspend fun clearUserStateForTrack(trackId: UUID)
 
     @Query("SELECT trackId FROM track_redirects WHERE oldTrackId = :id")
     suspend fun getTrackRedirect(id: UUID): UUID?
@@ -345,6 +367,9 @@ internal interface MusicLibraryDao {
 
     @Upsert
     suspend fun upsertTrackRedirect(redirect: TrackRedirect)
+
+    @Query("DELETE FROM track_redirects WHERE oldTrackId = :id")
+    suspend fun deleteTrackRedirect(id: UUID)
 
     @Query("UPDATE track_redirects SET trackId = :target WHERE trackId = :source")
     suspend fun moveTrackRedirects(source: UUID, target: UUID)

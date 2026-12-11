@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.moriafly.universeplayer.data.PlayerDatabase
+import com.moriafly.universeplayer.data.entity.ListeningSession
+import com.moriafly.universeplayer.data.entity.ListeningSpan
 import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.PlaylistSyncLink
 import com.moriafly.universeplayer.data.entity.TrackUserState
@@ -52,6 +54,143 @@ class MusicLibraryRepositoryTest {
 
     @After
     fun closeDatabase() = database.close()
+
+    @Test
+    fun detectsMatchingRecordingsAcrossFilesWithoutGroupingSeparateVersions() = runBlocking {
+        val artist = credit("artist:example", "Example", "Example")
+        val original = metadata("original.flac").copy(
+            title = "Café",
+            artists = listOf(artist),
+            fileDetails = AudioFileDetails.Unknown.copy(displayName = "original.flac"),
+        )
+        val sameRecording = original.copy(
+            audioUri = "content://library/document/other.mp3",
+            title = "CAFE\u0301",
+            durationMillis = 46_900,
+            fileDetails = AudioFileDetails.Unknown.copy(displayName = "other.mp3"),
+        )
+        library.indexTrack(original)
+        library.indexTrack(sameRecording)
+        library.indexTrack(original.copy(audioUri = "content://library/document/live.flac", durationMillis = 54_000))
+        library.indexTrack(original.copy(
+            audioUri = "content://library/document/cover.flac",
+            artists = listOf(credit("artist:other", "Other", "Other")),
+        ))
+        library.indexTrack(original.copy(title = "Interlude", startPositionMillis = 93_000))
+        library.indexTrack(original.copy(title = "Interlude", startPositionMillis = 138_000))
+
+        val group = findPossibleDuplicates(library.observeSongs().first()).single()
+        assertEquals(listOf("original.flac", "other.mp3"), group.map(Song::fileName))
+        assertEquals(listOf(45_000L, 46_900L), group.map(Song::durationMillis))
+    }
+
+    @Test
+    fun cleaningCopiesPreservesRetainedTracksAndMovesUserReferencesAcrossRescans() = runBlocking {
+        val sharedArtist = credit("artist:shared", "Shared", "Shared")
+        val duplicate = metadata("duplicate-version.flac").copy(
+            title = "Recording",
+            artists = listOf(sharedArtist),
+            genres = listOf(GenreMetadata("Removed-only genre", GenreDetails.Unknown)),
+        )
+        val first = library.indexTrack(duplicate)
+        val keep = library.indexTrack(duplicate.copy(
+            audioUri = "content://library/document/keep-version.wav",
+            genres = emptyList(),
+        ))
+        val alsoKeep = library.indexTrack(duplicate.copy(
+            audioUri = "content://library/document/alternate.flac",
+            genres = emptyList(),
+        ))
+        val identity = checkNotNull(library.getTrack(first)).audioFileId
+        library.toggleFavorite(first)
+        library.setRating(first, 80)
+        library.recordPlay(first)
+        library.recordPlay(keep)
+        val playlist = Playlist(UUID.randomUUID(), "Duplicates")
+        library.createPlaylist(playlist, listOf(first, alsoKeep, keep))
+        val session = ListeningSession(UUID.randomUUID(), first, duplicate.title, sharedArtist.name, "", null)
+        val history = database.listeningHistoryDao()
+        history.save(session, ListeningSpan(UUID.randomUUID(), session.id, 100, 200))
+
+        val cleanup = DuplicateRemoval(setOf(first, keep, alsoKeep), setOf(keep, alsoKeep), keep)
+        assertEquals(1, library.removeDuplicates(listOf(cleanup)))
+        assertEquals(setOf(keep, alsoKeep), library.observeSongs().first().map(Song::id).toSet())
+        assertEquals(setOf(keep, alsoKeep), library.getTracks(after = null, limit = 10).map { it.id }.toSet())
+        val retained = library.observeSongs().first().single { it.id == keep }
+        assertTrue(retained.isFavorite)
+        assertEquals(80, retained.rating)
+        assertEquals(2L, retained.playCount)
+        assertEquals(listOf(keep, alsoKeep), library.getPlaylistEntries(playlist.id).map { it.trackId })
+        assertEquals(keep, history.observe(0, 250).first().single().trackId)
+        assertTrue(library.observeGenres().first().isEmpty())
+        assertEquals(keep, library.resolveTrackId(first))
+        assertEquals(duplicate.audioUri, library.getAudioFile(identity)?.uri)
+
+        assertEquals(first, library.indexTrack(duplicate.copy(title = "Updated file tags")))
+        assertEquals(setOf(keep, alsoKeep), library.observeSongs().first().map(Song::id).toSet())
+        assertEquals(0, library.removeDuplicates(listOf(cleanup)))
+
+        val followUp = DuplicateRemoval(setOf(keep, alsoKeep), setOf(alsoKeep), alsoKeep)
+        assertEquals(1, library.removeDuplicates(listOf(followUp)))
+        assertEquals(alsoKeep, library.resolveTrackId(first))
+        assertEquals(alsoKeep, library.resolveTrackId(keep))
+        assertEquals(listOf(alsoKeep), library.getPlaylistEntries(playlist.id).map { it.trackId })
+        assertEquals(2L, library.observeSongs().first().single().playCount)
+    }
+
+    @Test
+    fun staleGroupAbortsTheWholeBatchBeforeAnyVersionsAreRemoved() = runBlocking {
+        val artist = credit("artist:batch", "Artist", "Artist")
+        fun file(path: String, title: String) = metadata(path).copy(title = title, artists = listOf(artist))
+        val first = library.indexTrack(file("a1.flac", "First"))
+        val firstCopy = library.indexTrack(file("a2.flac", "First"))
+        val second = library.indexTrack(file("b1.flac", "Second"))
+        val secondCopy = library.indexTrack(file("b2.flac", "Second"))
+        val requested = listOf(
+            DuplicateRemoval(setOf(first, firstCopy), setOf(first), first),
+            DuplicateRemoval(setOf(second, secondCopy), setOf(second), second),
+        )
+        library.indexTrack(file("b3.flac", "Second"))
+
+        assertEquals(0, library.removeDuplicates(requested))
+        assertEquals(5, library.observeSongs().first().size)
+        assertTrue(library.observeTrackRedirects().first().isEmpty())
+    }
+
+    @Test
+    fun reconcilingASecondUriForACleanedCopyDoesNotBringItBack() = runBlocking {
+        val artist = credit("artist:alias-cleanup", "Artist", "Artist")
+        val copy = metadata("first-copy.flac").copy(title = "Track", artists = listOf(artist))
+        val selected = copy.copy(audioUri = "content://library/document/kept-version.flac")
+        val removedId = library.indexTrack(copy, aliases = listOf(copy.audioUri))
+        val selectedId = library.indexTrack(selected, aliases = listOf(selected.audioUri))
+        val removedFile = checkNotNull(library.getTrack(removedId)).audioFileId
+        library.removeDuplicates(listOf(DuplicateRemoval(setOf(removedId, selectedId), setOf(selectedId), selectedId)))
+
+        val alias = copy.copy(audioUri = "content://library/document/second-uri.flac")
+        val aliasId = library.indexTrack(alias, aliases = listOf(alias.audioUri))
+        library.registerExistingFileAliases(removedFile, listOf(alias.audioUri))
+
+        assertEquals(listOf(selectedId), library.observeSongs().first().map(Song::id))
+        assertEquals(selectedId, library.resolveTrackId(removedId))
+        assertEquals(selectedId, library.resolveTrackId(aliasId))
+    }
+
+    @Test
+    fun recommendationsPreferArtworkThenHigherBitrate() = runBlocking {
+        val artist = credit("artist:versions", "Artist", "Artist")
+        suspend fun version(name: String, bitrate: Long) = library.indexTrack(metadata(name).copy(
+            title = "Track",
+            artists = listOf(artist),
+            audioFormat = AudioFormat.Unknown.copy(bitRateBps = bitrate),
+        ))
+        val highest = version("highest.flac", 1_411_000)
+        val covered = version("covered.mp3", 320_000)
+        val low = version("low.mp3", 192_000)
+        val recordings = library.observeSongs().first()
+        assertEquals(highest, preferredDuplicate(recordings, emptySet()).id)
+        assertEquals(covered, preferredDuplicate(recordings, setOf(covered, low)).id)
+    }
 
     @Test
     fun distinguishesSameTitleReleasesAndCreditRolesWhileOrderingDiscs() = runBlocking {
