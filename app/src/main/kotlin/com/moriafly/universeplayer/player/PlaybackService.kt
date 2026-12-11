@@ -437,10 +437,8 @@ internal class PlaybackService : Service() {
             unavailableEntries.clear()
             unavailableAutoplaySongs.clear()
             updateUpcomingTransition()
-            startService(Intent(this, PlaybackService::class.java))
-            mediaSession.isActive = true
-            startForeground(NOTIFICATION_ID, mediaNotification(song), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            foreground = true
+            if (!foreground) startService(Intent(this, PlaybackService::class.java))
+            enterForeground(song)
         }
         widgetStartingForeground = false
         if (state.value.phase == PlaybackPhase.ENDED) {
@@ -698,6 +696,18 @@ internal class PlaybackService : Service() {
         foreground = false
         widgetStartingForeground = false
         stopSelf()
+    }
+
+    private fun enterForeground(song: Song?) {
+        if (song != null) mediaSession.isActive = true
+        val notification = if (song != null) mediaNotification(song) else Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_song)
+            .setContentTitle(getString(R.string.now_playing))
+            .setContentIntent(launchApp)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+            .build()
+        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        foreground = true
     }
 
     fun setDsdOutput(output: DsdOutput) {
