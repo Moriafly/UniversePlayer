@@ -264,7 +264,11 @@ internal fun LibraryBrowser(
                                     }
                                 }
                             }
-                        } else {
+                        }
+                        items(Category.entries, key = { it.key }) { section ->
+                            CollectionRow(stringResource(section.title), section.icon, null) { onCollection(section.key) }
+                        }
+                        if (songs.isNotEmpty()) {
                             val recent = songs.sortedByDescending(Song::addedAtEpochMillis).take(10)
                             item {
                                 PlayerText(stringResource(R.string.recently_added), style = GlasmioTheme.typography.titleLarge,
@@ -287,9 +291,6 @@ internal fun LibraryBrowser(
                                     }
                                 }
                             }
-                        }
-                        items(Category.entries, key = { it.key }) { section ->
-                            CollectionRow(stringResource(section.title), section.icon, null) { onCollection(section.key) }
                         }
                     }
                     links != null -> {
