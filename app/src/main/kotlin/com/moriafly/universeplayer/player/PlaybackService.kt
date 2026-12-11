@@ -27,12 +27,14 @@ import com.moriafly.universeplayer.data.artwork.loadArtwork
 import com.moriafly.universeplayer.data.entity.ListeningSession
 import com.moriafly.universeplayer.data.entity.ListeningSpan
 import com.moriafly.universeplayer.data.entity.TrackRedirect
-import com.moriafly.universeplayer.data.equalizer.readEqualizer
 import com.moriafly.universeplayer.data.equalizer.LocalConvolutionStore
+import com.moriafly.universeplayer.data.equalizer.readEqualizer
 import com.moriafly.universeplayer.data.library.ListeningRecorder
 import com.moriafly.universeplayer.data.library.MusicLibraryRepository
 import com.moriafly.universeplayer.data.library.Song
 import com.moriafly.universeplayer.data.playback.PlaybackPreferences
+import com.moriafly.universeplayer.data.playback.ReplayGainCatalog
+import com.moriafly.universeplayer.data.playback.ReplayGainCatalogName
 import com.moriafly.universeplayer.data.playback.TransitionStyle
 import com.moriafly.universeplayer.data.playback.putPlaybackRate
 import com.moriafly.universeplayer.data.playback.queue.NamedPlaybackQueue
@@ -45,8 +47,6 @@ import com.moriafly.universeplayer.data.playback.queue.ResolvedPlaybackQueue
 import com.moriafly.universeplayer.data.playback.queue.StoredPlaybackQueue
 import com.moriafly.universeplayer.data.playback.queue.StoredQueueTrack
 import com.moriafly.universeplayer.data.playback.queue.suggestAutoplaySong
-import com.moriafly.universeplayer.data.playback.ReplayGainCatalog
-import com.moriafly.universeplayer.data.playback.ReplayGainCatalogName
 import com.moriafly.universeplayer.data.playback.readPlaybackPreferences
 import com.moriafly.universeplayer.playback.AudioPlayer
 import com.moriafly.universeplayer.playback.ConvolutionSettings
@@ -101,12 +101,11 @@ internal class PlaybackService : Service() {
     }
 
     private lateinit var player: AudioPlayer
-    val state get() = player.state
-
-    private lateinit var mediaSession: MediaSession
     private lateinit var externalOutputs: ExternalAudioOutputObserver
+    val state get() = player.state
     val spectrumLevels get() = player.spectrumLevels
 
+    private lateinit var mediaSession: MediaSession
     private val mutableQueue = MutableStateFlow(PlaybackQueue())
     val queue = mutableQueue.asStateFlow()
     private val mutableQueueCatalog = MutableStateFlow(PlaybackQueueCatalog())
@@ -205,7 +204,7 @@ internal class PlaybackService : Service() {
                     val resume = reload && state.value.canPause
                     if (reload) listening.interrupt(state.value)
                     updateQueue(current.copy(entries = entries))
-                    if (reload && newSong != null) {
+                    if (reload) {
                         loadSong(newSong, position)
                         if (resume && newSong.uri != fileBeingEdited) player.play()
                     }
@@ -286,16 +285,6 @@ internal class PlaybackService : Service() {
         player.close()
         PlaybackWidgets.release(this)
         super.onDestroy()
-    }
-
-    private fun onExternalOutputConnect(transports: Set<ExternalAudioTransport>) {
-        val shouldPause = (playbackPreferences.pauseOnUsbAudioConnect && ExternalAudioTransport.USB in transports) ||
-            (playbackPreferences.pauseOnBluetoothAudioConnect && ExternalAudioTransport.BLUETOOTH in transports)
-        if (shouldPause) {
-            if (state.value.canPause) pause()
-        } else if (ExternalAudioTransport.USB in transports) {
-            player.onUsbAudioConnected()
-        }
     }
 
     private fun onExternalOutputConnect(transports: Set<ExternalAudioTransport>) {

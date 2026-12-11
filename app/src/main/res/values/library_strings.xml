@@ -129,6 +129,39 @@
     <string name="remove_from_playlist">Remove from playlist</string>
     <string name="favorite">Favorite</string>
     <string name="unfavorite">Remove favorite</string>
+    <string name="rate_song">Rate song</string>
+    <string name="song_rating">Rating</string>
+    <string name="song_rating_none">No rating</string>
+    <string name="possible_duplicates">Possible duplicates</string>
+    <string name="no_possible_duplicates">No matching songs found</string>
+    <string name="duplicate_keep_instructions">Keep at least one version in each group</string>
+    <string name="duplicate_audition_hint">Tap a version to listen. Check the versions you want to keep</string>
+    <string name="duplicate_keep_version">Keep this version</string>
+    <string name="duplicate_uncheck_version">Mark this version for removal</string>
+    <string name="duplicate_keep_recommended">Keep recommended versions</string>
+    <string name="duplicate_keep_all">Keep all versions</string>
+    <string name="duplicate_remove_selected">Review removals</string>
+    <string name="duplicate_remove">Remove from library</string>
+    <string name="duplicate_working">Working…</string>
+    <string name="duplicate_catalog_changed">Your library changed. Review the groups again</string>
+    <string name="duplicate_remove_details">Audio files stay on your device. Playlists, favorites, and listening history use the retained version</string>
+    <string name="duplicate_bitrate" translatable="false">%1$,d kbps</string>
+    <plurals name="duplicate_remove_title">
+        <item quantity="one">Remove %d version?</item>
+        <item quantity="other">Remove %d versions?</item>
+    </plurals>
+    <plurals name="duplicate_removed">
+        <item quantity="one">Removed %d version from the library</item>
+        <item quantity="other">Removed %d versions from the library</item>
+    </plurals>
+    <plurals name="duplicate_marked">
+        <item quantity="one">%d version marked for removal</item>
+        <item quantity="other">%d versions marked for removal</item>
+    </plurals>
+    <plurals name="song_rating_stars">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
     <string name="lyrics">Lyrics</string>
     <string name="no_lyrics">No local lyrics</string>
     <string name="attach_lyrics">Choose lyrics file</string>
@@ -137,6 +170,19 @@
     <string name="timer_minutes">%1$d min</string>
     <string name="timer_remaining">Stops in %1$s</string>
     <string name="theme">Appearance</string>
+    <string name="waveform_progress">Waveform progress bar</string>
+    <string name="waveform_height">Waveform height</string>
+    <string name="waveform_height_short">Short</string>
+    <string name="waveform_height_medium">Medium</string>
+    <string name="waveform_height_tall">Tall</string>
+    <string name="spectrum_style">Live spectrum</string>
+    <string name="spectrum_off">Off</string>
+    <string name="spectrum_bars">Bars</string>
+    <string name="spectrum_line">Line</string>
+    <string name="spectrum_dots">Circular dots</string>
+    <string name="spectrum_color">Spectrum color</string>
+    <string name="spectrum_color_white">White</string>
+    <string name="spectrum_color_artwork">Artwork color</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -185,6 +231,8 @@
     <string name="eq_preamp">Preamp</string>
     <string name="eq_headroom">Automatic headroom</string>
     <string name="eq_limiter">Sample-peak limiter</string>
+    <string name="pause_on_usb_audio_connect">Pause when USB audio connects</string>
+    <string name="pause_on_bluetooth_audio_connect">Pause when Bluetooth audio connects</string>
     <string name="eq_response">Frequency response</string>
     <string name="eq_sample_rate">Sample rate</string>
     <string name="eq_effective_preamp">Effective preamp</string>
@@ -252,6 +300,7 @@
     <string name="original_pitch">Original pitch</string>
     <string name="reset_playback_rate">Reset speed and pitch</string>
     <string name="playback_rate_rejected">This audio output could not apply the selected speed and pitch</string>
+    <string name="playback_rate_dsd">Direct USB output plays at the original speed and pitch</string>
     <string name="transition_songs">Transition songs</string>
     <string name="transition_style">Transition style</string>
     <string name="crossfade">Crossfade</string>
@@ -379,53 +428,4 @@
     <string name="lyrics_clear_timestamp">Clear timestamp</string>
     <string name="lyrics_stamp_outside_range">This timestamp overlaps another line or is outside the valid timing range</string>
     <string name="lyrics_line_selection">Line %1$d of %2$d</string>
-    <string name="possible_duplicates">Possible duplicates</string>
-    <string name="no_possible_duplicates">No matching songs found</string>
-    <string name="duplicate_keep_instructions">Keep at least one version in each group</string>
-    <string name="duplicate_audition_hint">Tap a version to listen. Check the versions you want to keep</string>
-    <string name="duplicate_keep_version">Keep this version</string>
-    <string name="duplicate_uncheck_version">Mark this version for removal</string>
-    <string name="duplicate_keep_recommended">Keep recommended versions</string>
-    <string name="duplicate_keep_all">Keep all versions</string>
-    <string name="duplicate_remove_selected">Review removals</string>
-    <string name="duplicate_remove">Remove from library</string>
-    <string name="duplicate_working">Working…</string>
-    <string name="duplicate_catalog_changed">Your library changed. Review the groups again</string>
-    <string name="duplicate_remove_details">Audio files stay on your device. Playlists, favorites, and listening history use the retained version</string>
-    <string name="duplicate_bitrate" translatable="false">%1$,d kbps</string>
-    <plurals name="duplicate_remove_title">
-        <item quantity="one">Remove %d version?</item>
-        <item quantity="other">Remove %d versions?</item>
-    </plurals>
-    <plurals name="duplicate_removed">
-        <item quantity="one">Removed %d version from the library</item>
-        <item quantity="other">Removed %d versions from the library</item>
-    </plurals>
-    <plurals name="duplicate_marked">
-        <item quantity="one">%d version marked for removal</item>
-        <item quantity="other">%d versions marked for removal</item>
-    </plurals>
-    <string name="rate_song">Rate song</string>
-    <string name="song_rating">Rating</string>
-    <string name="song_rating_none">No rating</string>
-    <plurals name="song_rating_stars">
-        <item quantity="one">%d star</item>
-        <item quantity="other">%d stars</item>
-    </plurals>
-    <string name="waveform_progress">Waveform progress bar</string>
-    <string name="waveform_height">Waveform height</string>
-    <string name="waveform_height_short">Short</string>
-    <string name="waveform_height_medium">Medium</string>
-    <string name="waveform_height_tall">Tall</string>
-    <string name="spectrum_style">Live spectrum</string>
-    <string name="spectrum_off">Off</string>
-    <string name="spectrum_bars">Bars</string>
-    <string name="spectrum_line">Line</string>
-    <string name="spectrum_dots">Circular dots</string>
-    <string name="spectrum_color">Spectrum color</string>
-    <string name="spectrum_color_white">White</string>
-    <string name="spectrum_color_artwork">Artwork color</string>
-    <string name="pause_on_usb_audio_connect">Pause when USB audio connects</string>
-    <string name="pause_on_bluetooth_audio_connect">Pause when Bluetooth audio connects</string>
-    <string name="playback_rate_dsd">Direct USB output plays at the original speed and pitch</string>
 </resources>

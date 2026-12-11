@@ -128,6 +128,34 @@
     <string name="remove_from_playlist">从歌单移除</string>
     <string name="favorite">收藏</string>
     <string name="unfavorite">取消收藏</string>
+    <string name="rate_song">歌曲评分</string>
+    <string name="song_rating">评分</string>
+    <string name="song_rating_none">不评分</string>
+    <string name="possible_duplicates">疑似重复歌曲</string>
+    <string name="no_possible_duplicates">未发现疑似重复歌曲</string>
+    <string name="duplicate_keep_instructions">每组至少保留一个版本</string>
+    <string name="duplicate_audition_hint">点按版本试听，勾选要保留的版本</string>
+    <string name="duplicate_keep_version">保留此版本</string>
+    <string name="duplicate_uncheck_version">将此版本标记为待移除</string>
+    <string name="duplicate_keep_recommended">保留推荐版本</string>
+    <string name="duplicate_keep_all">保留所有版本</string>
+    <string name="duplicate_remove_selected">确认待移除的版本</string>
+    <string name="duplicate_remove">从资料库移除</string>
+    <string name="duplicate_working">正在处理…</string>
+    <string name="duplicate_catalog_changed">资料库已更新，请重新确认各组版本</string>
+    <string name="duplicate_remove_details">设备上的音频文件会保留。歌单、收藏和收听历史将关联到保留的版本</string>
+    <plurals name="duplicate_remove_title">
+        <item quantity="other">移除 %d 个版本？</item>
+    </plurals>
+    <plurals name="duplicate_removed">
+        <item quantity="other">已从资料库移除 %d 个版本</item>
+    </plurals>
+    <plurals name="duplicate_marked">
+        <item quantity="other">%d 个版本待移除</item>
+    </plurals>
+    <plurals name="song_rating_stars">
+        <item quantity="other">%d 星</item>
+    </plurals>
     <string name="lyrics">歌词</string>
     <string name="no_lyrics">暂无本地歌词</string>
     <string name="attach_lyrics">选择歌词文件</string>
@@ -136,6 +164,19 @@
     <string name="timer_minutes">%1$d 分钟</string>
     <string name="timer_remaining">%1$s 后停止播放</string>
     <string name="theme">外观</string>
+    <string name="waveform_progress">波形进度条</string>
+    <string name="waveform_height">波形高度</string>
+    <string name="waveform_height_short">低</string>
+    <string name="waveform_height_medium">中</string>
+    <string name="waveform_height_tall">高</string>
+    <string name="spectrum_style">实时频谱</string>
+    <string name="spectrum_off">关闭</string>
+    <string name="spectrum_bars">柱状</string>
+    <string name="spectrum_line">折线</string>
+    <string name="spectrum_dots">环形圆点</string>
+    <string name="spectrum_color">频谱颜色</string>
+    <string name="spectrum_color_white">白色</string>
+    <string name="spectrum_color_artwork">封面取色</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
@@ -183,6 +224,8 @@
     <string name="eq_preamp">前级增益</string>
     <string name="eq_headroom">自动余量</string>
     <string name="eq_limiter">样本峰值限幅</string>
+    <string name="pause_on_usb_audio_connect">连接 USB 音频设备时暂停</string>
+    <string name="pause_on_bluetooth_audio_connect">连接蓝牙音频设备时暂停</string>
     <string name="eq_response">频率响应</string>
     <string name="eq_sample_rate">采样率</string>
     <string name="eq_effective_preamp">实际前级增益</string>
@@ -247,6 +290,7 @@
     <string name="original_pitch">原音高</string>
     <string name="reset_playback_rate">重置速度与音高</string>
     <string name="playback_rate_rejected">当前音频输出无法应用所选的速度和音高</string>
+    <string name="playback_rate_dsd">USB 直通使用音源的速度和音高</string>
     <string name="transition_songs">启用转场</string>
     <string name="transition_style">转场方式</string>
     <string name="crossfade">交叉淡化</string>
@@ -371,48 +415,4 @@
     <string name="lyrics_clear_timestamp">清除时间</string>
     <string name="lyrics_stamp_outside_range">该时间与其他行重叠，或超出有效对时范围</string>
     <string name="lyrics_line_selection">第 %1$d 行，共 %2$d 行</string>
-    <string name="possible_duplicates">疑似重复歌曲</string>
-    <string name="no_possible_duplicates">未发现疑似重复歌曲</string>
-    <string name="duplicate_keep_instructions">每组至少保留一个版本</string>
-    <string name="duplicate_audition_hint">点按版本试听，勾选要保留的版本</string>
-    <string name="duplicate_keep_version">保留此版本</string>
-    <string name="duplicate_uncheck_version">将此版本标记为待移除</string>
-    <string name="duplicate_keep_recommended">保留推荐版本</string>
-    <string name="duplicate_keep_all">保留所有版本</string>
-    <string name="duplicate_remove_selected">确认待移除的版本</string>
-    <string name="duplicate_remove">从资料库移除</string>
-    <string name="duplicate_working">正在处理…</string>
-    <string name="duplicate_catalog_changed">资料库已更新，请重新确认各组版本</string>
-    <string name="duplicate_remove_details">设备上的音频文件会保留。歌单、收藏和收听历史将关联到保留的版本</string>
-    <plurals name="duplicate_remove_title">
-        <item quantity="other">移除 %d 个版本？</item>
-    </plurals>
-    <plurals name="duplicate_removed">
-        <item quantity="other">已从资料库移除 %d 个版本</item>
-    </plurals>
-    <plurals name="duplicate_marked">
-        <item quantity="other">%d 个版本待移除</item>
-    </plurals>
-    <string name="rate_song">歌曲评分</string>
-    <string name="song_rating">评分</string>
-    <string name="song_rating_none">不评分</string>
-    <plurals name="song_rating_stars">
-        <item quantity="other">%d 星</item>
-    </plurals>
-    <string name="waveform_progress">波形进度条</string>
-    <string name="waveform_height">波形高度</string>
-    <string name="waveform_height_short">低</string>
-    <string name="waveform_height_medium">中</string>
-    <string name="waveform_height_tall">高</string>
-    <string name="spectrum_style">实时频谱</string>
-    <string name="spectrum_off">关闭</string>
-    <string name="spectrum_bars">柱状</string>
-    <string name="spectrum_line">折线</string>
-    <string name="spectrum_dots">环形圆点</string>
-    <string name="spectrum_color">频谱颜色</string>
-    <string name="spectrum_color_white">白色</string>
-    <string name="spectrum_color_artwork">封面取色</string>
-    <string name="pause_on_usb_audio_connect">连接 USB 音频设备时暂停</string>
-    <string name="pause_on_bluetooth_audio_connect">连接蓝牙音频设备时暂停</string>
-    <string name="playback_rate_dsd">USB 直通使用音源的速度和音高</string>
 </resources>
