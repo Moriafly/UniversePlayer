@@ -23,13 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +49,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -127,7 +126,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
-private enum class Destination(val title: Int, val symbol: SfSymbol, val icon: Int) {
+internal enum class Destination(val title: Int, val symbol: SfSymbol, val icon: Int) {
     LIBRARY(R.string.library, SfSymbol.MusicNoteSquareStackFilled, R.drawable.ic_library),
     SEARCH(R.string.search, SfSymbol.Search, R.drawable.ic_search),
     SETTINGS(R.string.settings, SfSymbol.Settings, R.drawable.ic_settings),
@@ -242,8 +241,9 @@ private fun LibraryApp(
     message: String?,
 ) {
     val documents = LocalPlayerDocuments.current
-    var destination by rememberSaveable { mutableStateOf(Destination.LIBRARY) }
-    var collection by rememberSaveable { mutableStateOf<String?>(null) }
+    val playerNavigation = rememberPlayerNavigation()
+    val destination = playerNavigation.current.destination
+    val focusManager = LocalFocusManager.current
     var importMenu by rememberSaveable { mutableStateOf(false) }
     var editingPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var playlistEditor by remember { mutableStateOf(false) }
@@ -289,20 +289,20 @@ private fun LibraryApp(
         val canCompact = current != null && !inlinePlayer && viewportWidth >= 300.dp
         val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = bottomNavigationInset))
-        val listState = key(destination, collection) { rememberLazyListState() }
         val scrollNavigation = canCompact
-        val navigation = rememberGlasmioNavigationScrollState(listState, enabled = scrollNavigation)
+        val navigation = rememberGlasmioNavigationScrollState(
+            scrollState = playerNavigation.activeListState,
+            enabled = scrollNavigation,
+        )
         val expandedProgress = remember { mutableFloatStateOf(0f) }
         LaunchedEffect(current != null) {
             if (current == null) navigation.expand()
         }
-        BackHandler(collection != null) {
-            collection = parentLibraryCollection(collection)
-        }
-
-        val selectTab: (Destination) -> Unit = {
-            destination = it
-            collection = null
+        val selectTab: (Destination) -> Unit = { tab ->
+            if (tab != destination) {
+                focusManager.clearFocus()
+            }
+            playerNavigation.selectTab(tab)
         }
         GlasmioScaffold(
             modifier = Modifier.fillMaxSize(),
@@ -342,53 +342,74 @@ private fun LibraryApp(
                 }
             },
         ) { padding ->
-            Box(
-                Modifier.fillMaxSize()
-                    .playerNavigationScroll(navigation, listState, scrollNavigation),
-            ) {
+            Box(Modifier.fillMaxSize()) {
                 val bottomInset = padding.calculateBottomPadding()
                 val bottom = bottomInset + 16.dp
-                when (destination) {
-                    Destination.LIBRARY -> LibraryNavigation(
-                        state = state,
-                        songs = songs,
-                        collection = collection,
-                        currentId = current?.id,
-                        actions = actions,
-                        viewModel = viewModel,
-                        listState = listState,
-                        bottomPadding = bottomInset,
-                        onCollection = { collection = it },
-                        onImport = { importMenu = true },
-                        onNewPlaylist = {
-                            editingPlaylist = null
-                            initialPlaylistSong = null
-                            playlistEditor = true
-                        },
-                        onNewSmartPlaylist = {
-                            editingSmartId = null
-                            smartEditor = true
-                        },
-                        onPlaylistEdit = { playlist ->
-                            if (playlist.smartRules != null) {
-                                editingSmartId = playlist.id.toString()
-                                smartEditor = true
-                            } else {
-                                editingPlaylist = playlist
-                                initialPlaylistSong = null
-                                playlistEditor = true
+                PlayerNavigationHost(
+                    navigation = playerNavigation,
+                    swipeBackEnabled = true,
+                    modifier = Modifier.fillMaxSize(),
+                ) { route, listState ->
+                    val isCurrent = route == playerNavigation.current
+                    Box(
+                        Modifier.fillMaxSize().playerNavigationScroll(
+                            navigation = navigation,
+                            listState = listState,
+                            enabled = scrollNavigation && isCurrent,
+                        ),
+                    ) {
+                        when (route.destination) {
+                            Destination.LIBRARY -> LibraryNavigation(
+                                state = state,
+                                songs = songs,
+                                collection = route.collection,
+                                currentId = current?.id,
+                                actions = actions,
+                                viewModel = viewModel,
+                                listState = listState,
+                                bottomPadding = bottomInset,
+                                onCollection = { playerNavigation.openCollection(it, from = route) },
+                                onBack = { playerNavigation.back(from = route) },
+                                onImport = { importMenu = true },
+                                onNewPlaylist = {
+                                    editingPlaylist = null
+                                    initialPlaylistSong = null
+                                    playlistEditor = true
+                                },
+                                onNewSmartPlaylist = {
+                                    editingSmartId = null
+                                    smartEditor = true
+                                },
+                                onPlaylistEdit = { playlist ->
+                                    if (playlist.smartRules != null) {
+                                        editingSmartId = playlist.id.toString()
+                                        smartEditor = true
+                                    } else {
+                                        editingPlaylist = playlist
+                                        initialPlaylistSong = null
+                                        playlistEditor = true
+                                    }
+                                },
+                                onPlaylistDelete = { deletingPlaylist = it },
+                            )
+                            Destination.SEARCH -> SearchScreen(
+                                songs = songs,
+                                playlists = state.playlists,
+                                currentId = current?.id,
+                                actions = actions,
+                                listState = listState,
+                                bottomPadding = bottomInset,
+                                isCurrent = isCurrent,
+                            ) { target ->
+                                focusManager.clearFocus()
+                                playerNavigation.openCollection(target, from = route)
                             }
-                        },
-                        onPlaylistDelete = { deletingPlaylist = it },
-                    )
-                    Destination.SEARCH -> SearchScreen(songs, state.playlists, current?.id, actions, listState, bottomInset) { target ->
-                        destination = Destination.LIBRARY
-                        collection = target
+                            Destination.SETTINGS -> SettingsScreen(
+                                preferences, viewModel, service, listState, bottomInset,
+                                onImport = { importMenu = true },
+                            )
+                        }
                     }
-                    Destination.SETTINGS -> SettingsScreen(
-                        preferences, viewModel, service, listState, bottomInset,
-                        onImport = { importMenu = true },
-                    )
                 }
                 if (message != null || importing) {
                     AppNotice(
@@ -446,7 +467,7 @@ private fun LibraryApp(
                 onDismiss = { smartEditor = false },
                 onSaved = { id ->
                     smartEditor = false
-                    collection = "playlists:$id"
+                    playerNavigation.openCollection("playlists:$id")
                 },
             )
         }
@@ -463,7 +484,7 @@ private fun LibraryApp(
                     stringResource(R.string.delete_playlist), {
                         viewModel.deletePlaylist(playlist)
                         deletingPlaylist = null
-                        collection = "playlists"
+                        playerNavigation.openCollection("playlists")
                     },
                     GlasmioAlertButtonRole.Destructive,
                 ),

@@ -45,7 +45,8 @@ internal fun LibraryNavigation(
     viewModel: PlayerViewModel,
     listState: LazyListState,
     bottomPadding: Dp,
-    onCollection: (String?) -> Unit,
+    onCollection: (String) -> Unit,
+    onBack: () -> Unit,
     onImport: () -> Unit,
     onNewPlaylist: () -> Unit,
     onNewSmartPlaylist: () -> Unit,
@@ -54,7 +55,6 @@ internal fun LibraryNavigation(
 ) {
     val category = LibraryCategory.entries.firstOrNull { it.key == collection?.substringBefore(':') }
     val detail = collection?.substringAfter(':', "").orEmpty()
-    val onBack = { onCollection(parentLibraryCollection(collection)) }
     when (category) {
         null -> LibraryScreen(
             songs = songs,
@@ -71,7 +71,7 @@ internal fun LibraryNavigation(
             viewModel = viewModel,
             listState = listState,
             bottomPadding = bottomPadding,
-            onBack = { onCollection(null) },
+            onBack = onBack,
             onImport = onImport,
         )
         LibraryCategory.LISTENING -> ListeningStatisticsScreen(
@@ -82,7 +82,7 @@ internal fun LibraryNavigation(
             songs = songs,
             onPlay = { actions.play(listOf(it), 0, false) },
             onOpenDetail = { onCollection("${category.key}:$it") },
-            onBack = { onCollection(category.key.takeIf { detail.isNotBlank() }) },
+            onBack = onBack,
         )
         LibraryCategory.ALBUMS -> {
             val selected = detail.substringBefore(RipLogsSegment)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,10 +37,16 @@ internal fun SearchScreen(
     actions: LibraryActions,
     listState: LazyListState,
     bottomPadding: Dp,
+    isCurrent: Boolean,
     onCollection: (String) -> Unit,
 ) {
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isCurrent) {
+        if (!isCurrent) {
+            searching = false
+        }
+    }
     val search = query.text.trim()
     val matches = remember(search, songs) {
         if (search.isBlank()) emptyList()
@@ -57,8 +64,8 @@ internal fun SearchScreen(
             GlasmioSearchBar(
                 query = query,
                 onQueryChange = { query = it },
-                active = searching,
-                onActiveChange = { searching = it },
+                active = isCurrent && searching,
+                onActiveChange = { searching = isCurrent && it },
                 onClose = {
                     query = TextFieldValue()
                     searching = false
