@@ -1,6 +1,7 @@
 package com.moriafly.universeplayer.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -16,6 +17,8 @@ import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
 import com.moriafly.universeplayer.data.entity.TrackTag
 import com.moriafly.universeplayer.data.entity.TrackUserState
+import com.moriafly.universeplayer.data.entity.Playlist
+import com.moriafly.universeplayer.data.entity.PlaylistEntry
 import com.moriafly.universeplayer.data.library.MusicLibraryDao
 import com.moriafly.universeplayer.data.playback.RecentAudioDao
 
@@ -33,8 +36,13 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
         TrackGenre::class,
         TrackTag::class,
         TrackUserState::class,
+        Playlist::class,
+        PlaylistEntry::class,
     ],
-    version = 1,
+    version = 2,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+    ],
     exportSchema = true,
 )
 internal abstract class PlayerDatabase : RoomDatabase() {

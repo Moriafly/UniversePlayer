@@ -2,6 +2,7 @@ package com.moriafly.universeplayer.data.library
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import com.moriafly.universeplayer.data.entity.Album
@@ -10,6 +11,8 @@ import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.Artist
 import com.moriafly.universeplayer.data.entity.AudioFile
 import com.moriafly.universeplayer.data.entity.Genre
+import com.moriafly.universeplayer.data.entity.Playlist
+import com.moriafly.universeplayer.data.entity.PlaylistEntry
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
@@ -108,6 +111,36 @@ internal interface MusicLibraryDao {
 
     @Query(SONG_GENRES)
     fun observeSongGenres(): Flow<List<SongGenre>>
+
+    @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE, id")
+    fun observePlaylists(): Flow<List<Playlist>>
+
+    @Query("SELECT * FROM playlists WHERE id = :id")
+    suspend fun getPlaylist(id: UUID): Playlist?
+
+    @Query("SELECT * FROM playlist_entries ORDER BY position, trackId")
+    fun observePlaylistEntries(): Flow<List<PlaylistEntry>>
+
+    @Query("SELECT * FROM playlist_entries WHERE playlistId = :playlistId ORDER BY position, trackId")
+    suspend fun getPlaylistEntries(playlistId: UUID): List<PlaylistEntry>
+
+    @Upsert
+    suspend fun updatePlaylistEntries(entries: List<PlaylistEntry>)
+
+    @Upsert
+    suspend fun savePlaylist(playlist: Playlist)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: UUID)
+
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_entries WHERE playlistId = :id")
+    suspend fun nextPlaylistPosition(id: UUID): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addPlaylistEntry(entry: PlaylistEntry)
+
+    @Query("DELETE FROM playlist_entries WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun removePlaylistEntry(playlistId: UUID, trackId: UUID)
 
     @Query("SELECT * FROM track_user_state WHERE trackId = :id")
     suspend fun getTrackUserState(id: UUID): TrackUserState?

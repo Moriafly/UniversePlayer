@@ -5,6 +5,8 @@ import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.entity.AlbumArtist
 import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.AudioFile
+import com.moriafly.universeplayer.data.entity.Playlist
+import com.moriafly.universeplayer.data.entity.PlaylistEntry
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
@@ -24,6 +26,48 @@ internal class MusicLibraryRepository(
 
     fun observeSongs() = dao.observeSongs()
     fun observeSongGenres() = dao.observeSongGenres()
+    fun observePlaylists() = dao.observePlaylists()
+    fun observePlaylistEntries() = dao.observePlaylistEntries()
+
+    suspend fun savePlaylist(playlist: Playlist) = dao.savePlaylist(playlist)
+    suspend fun deletePlaylist(id: UUID) = dao.deletePlaylist(id)
+
+    suspend fun addToPlaylist(playlistId: UUID, trackIds: List<UUID>) = database.withTransaction {
+        var position = dao.nextPlaylistPosition(playlistId)
+        for (id in trackIds) {
+            dao.addPlaylistEntry(PlaylistEntry(playlistId, id, position++))
+        }
+    }
+
+    suspend fun removeFromPlaylist(playlistId: UUID, trackId: UUID) =
+        dao.removePlaylistEntry(playlistId, trackId)
+
+    suspend fun movePlaylistEntry(playlistId: UUID, trackId: UUID, offset: Int) = database.withTransaction {
+        val entries = dao.getPlaylistEntries(playlistId)
+        val index = entries.indexOfFirst { it.trackId == trackId }
+        val target = index + offset
+        if (index !in entries.indices || target !in entries.indices || index == target) return@withTransaction
+        val sourceEntry = entries[index]
+        val targetEntry = entries[target]
+        dao.updatePlaylistEntries(listOf(
+            sourceEntry.copy(position = targetEntry.position),
+            targetEntry.copy(position = sourceEntry.position),
+        ))
+    }
+
+    suspend fun getPlaylistEntries(id: UUID) = dao.getPlaylistEntries(id)
+
+    suspend fun createPlaylist(playlist: Playlist, trackIds: List<UUID>) = database.withTransaction {
+        dao.savePlaylist(playlist)
+        insertPlaylistTracks(playlist.id, trackIds)
+    }
+
+    private suspend fun insertPlaylistTracks(playlistId: UUID, trackIds: List<UUID>) {
+        val entries = trackIds.distinct()
+        entries.forEachIndexed { index, id ->
+            dao.addPlaylistEntry(PlaylistEntry(playlistId, id, index.toLong()))
+        }
+    }
 
     suspend fun toggleFavorite(id: UUID) = updateUserState(id) { copy(isFavorite = !isFavorite) }
 
