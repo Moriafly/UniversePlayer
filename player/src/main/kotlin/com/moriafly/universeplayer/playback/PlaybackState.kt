@@ -15,6 +15,13 @@ sealed interface PlaybackFormat {
         val fromDsd: Boolean,
     ) : PlaybackFormat
 
+    data class UsbPcm(
+        val sampleRateHz: Int,
+        override val channels: Int,
+        val sourceBits: Int,
+        val wireBits: Int,
+    ) : PlaybackFormat
+
     data class Dop(
         val carrierSampleRateHz: Int,
         override val channels: Int,
@@ -63,6 +70,7 @@ data class PlaybackState(
     val rateAdjustmentRejected: Boolean = false,
     /** Elapsed audio output time across sources, independent of position changes and playback speed. */
     val renderedAudioMillis: Long = 0,
+    val usbPcmVerified: Boolean = false,
 ) {
     val supportsRateAdjustment: Boolean get() = format == null || format is PlaybackFormat.Pcm
 

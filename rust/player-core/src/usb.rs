@@ -1,7 +1,7 @@
 use crate::Result;
 use std::os::fd::RawFd;
 use std::sync::Arc;
-use usbdac_core::playback::{PlaybackPolicy, PlaybackStream};
+use usbdac_core::playback::{PlaybackFidelity, PlaybackPolicy, PlaybackStream};
 use usbdac_core::{Dac, DacConfig, DacEvent, DeviceInfo, Encoding, StreamRequest, StreamState};
 
 pub(crate) struct UsbOutput {
@@ -13,12 +13,51 @@ impl UsbOutput {
     pub(crate) fn open(
         fd: RawFd,
         info: DeviceInfo,
-        bit_rate: u32,
+        source_rate: u32,
         channels: u16,
         dop: bool,
-    ) -> Result<(Self, [i32; 3])> {
+        integer_bits: u8,
+    ) -> Result<(Self, [i32; 4])> {
         let dac = Dac::open(fd, info, DacConfig::default())?;
-        let source = StreamRequest::dsd_native(bit_rate, channels);
+        if integer_bits != 0 {
+            let source = StreamRequest::pcm(source_rate, channels, integer_bits);
+            let decision = dac.resolve_playback(
+                &source,
+                &PlaybackPolicy {
+                    allow_lossless: true,
+                    allow_widening: true,
+                    allow_lossy: false,
+                    allow_native_dsd: false,
+                    allow_dop_pcm: false,
+                    ..PlaybackPolicy::default()
+                },
+            )?;
+            let format = &decision.format;
+            if format.encoding != Encoding::Pcm
+                || format.channels != channels
+                || format.sample_rate != source_rate
+                || format.valid_bits < integer_bits
+                || !matches!(
+                    decision.fidelity,
+                    PlaybackFidelity::Exact | PlaybackFidelity::BitExact
+                )
+                || decision.source_frame_bytes
+                    != usize::from(channels) * usize::from(integer_bits / 8)
+            {
+                return Err("DAC could not preserve the source PCM format".into());
+            }
+            let negotiated = [
+                source_rate.try_into()?,
+                0,
+                i32::from(channels),
+                i32::from(format.valid_bits),
+            ];
+            let stream = dac.open_playback(&decision, Arc::new(|_: DacEvent| {}))?;
+            return Ok((Self { stream, dac }, negotiated));
+        }
+
+        let bit_rate = source_rate;
+        let source = StreamRequest::dsd_native(source_rate, channels);
         let policy = PlaybackPolicy {
             allow_lossless: dop,
             allow_widening: false,
@@ -50,6 +89,7 @@ impl UsbOutput {
             carrier_sample_rate_hz,
             dsd_bit_rate,
             i32::from(format.channels),
+            0,
         ];
         let stream = dac.open_playback(&decision, Arc::new(|_: DacEvent| {}))?;
         Ok((Self { stream, dac }, negotiated))
@@ -72,6 +112,14 @@ impl UsbOutput {
     pub(crate) fn drain(&mut self) -> Result<bool> {
         self.check_state()?;
         Ok(self.stream.drain()? && self.stream.is_drained())
+    }
+
+    pub(crate) fn pcm_status(&self) -> Result<[i64; 2]> {
+        let stats = self.stream.stats();
+        Ok([
+            self.stream.played_frames().try_into()?,
+            i64::from(stats.bit_perfect && stats.stable && stats.payload_verified),
+        ])
     }
 
     fn check_state(&self) -> Result<()> {

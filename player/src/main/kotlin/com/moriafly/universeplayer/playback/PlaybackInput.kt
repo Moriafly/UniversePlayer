@@ -30,6 +30,7 @@ internal class PlaybackInput(
     passthroughDsd: Boolean,
     private val cancellation: DecoderCancellation,
     outputFormat: DecodedFormat.Pcm?,
+    tryIntegerPcm: Boolean,
     introMillis: Long,
     transitionTail: TransitionTail?,
     @Volatile var measuredReplayGain: MeasuredReplayGain?,
@@ -67,6 +68,7 @@ internal class PlaybackInput(
                 cancellation = cancellation,
                 startPositionMillis = startPositionMillis,
                 pcmOutput = outputFormat,
+                tryIntegerPcm = tryIntegerPcm,
             ).use { decoder ->
                 val format = decoder.format
                 val end = endPositionMillis?.let { requested ->
@@ -117,10 +119,12 @@ internal class PlaybackInput(
                 }
                 val frameRate = when (format) {
                     is DecodedFormat.Pcm -> format.sampleRateHz
+                    is DecodedFormat.IntegerPcm -> format.sampleRateHz
                     is DecodedFormat.Dsd -> format.dsdBitRate / Byte.SIZE_BITS
                 }
                 val frameBytes = when (format) {
                     is DecodedFormat.Pcm -> format.channels * Float.SIZE_BYTES
+                    is DecodedFormat.IntegerPcm -> format.frameBytes
                     is DecodedFormat.Dsd -> format.channels
                 }
                 var remainingFrames = endPositionMillis?.let {

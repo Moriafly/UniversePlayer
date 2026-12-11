@@ -8,6 +8,8 @@ struct Format {
     pcm_sample_rate_hz: c_int,
     dsd_bit_rate: c_int,
     channels: c_int,
+    packed_integer_bits: c_int,
+    source_integer_bits: c_int,
 }
 
 unsafe extern "C" {
@@ -15,6 +17,7 @@ unsafe extern "C" {
         fd: c_int,
         cancel_fd: c_int,
         raw_dsd: c_int,
+        try_integer_pcm: c_int,
         start_ms: i64,
         output_rate: c_int,
         output_channels: c_int,
@@ -38,10 +41,11 @@ impl Decoder {
         fd: c_int,
         cancel_fd: c_int,
         raw_dsd: bool,
+        try_integer_pcm: bool,
         start_ms: i64,
         output_rate: c_int,
         output_channels: c_int,
-    ) -> Result<(Self, [i64; 4])> {
+    ) -> Result<(Self, [i64; 6])> {
         let mut decoder = null_mut();
         let mut format = Format::default();
         let mut duration_ms = 0;
@@ -50,6 +54,7 @@ impl Decoder {
                 fd,
                 cancel_fd,
                 raw_dsd.into(),
+                try_integer_pcm.into(),
                 start_ms,
                 output_rate,
                 output_channels,
@@ -66,6 +71,8 @@ impl Decoder {
                 format.dsd_bit_rate.into(),
                 format.channels.into(),
                 duration_ms,
+                format.packed_integer_bits.into(),
+                format.source_integer_bits.into(),
             ],
         ))
     }

@@ -3,6 +3,8 @@ package com.moriafly.universeplayer.playback
 import java.nio.ByteBuffer
 
 internal object NativePlayer {
+    const val DecoderFormatSize = 6
+
     init {
         System.loadLibrary("universe_player_core")
     }
@@ -15,6 +17,7 @@ internal object NativePlayer {
         format: LongArray,
         outputSampleRateHz: Int = 0,
         outputChannels: Int = 0,
+        tryIntegerPcm: Boolean = false,
     ): Long
     external fun readDecoder(handle: Long, buffer: ByteBuffer): Int
     external fun getDecoderTag(handle: Long, key: String): String?
@@ -68,13 +71,15 @@ internal object NativePlayer {
         configuration: Int,
         claimed: IntArray,
         unavailable: IntArray,
-        bitRate: Int,
+        sourceRate: Int,
         channels: Int,
         dop: Boolean,
+        integerBits: Int,
         format: IntArray,
     ): Long
 
     external fun writeUsb(handle: Long, buffer: ByteBuffer, offset: Int, size: Int): Int
+    external fun usbPcmStatus(handle: Long, reading: LongArray)
     external fun setUsbPlaying(handle: Long, playing: Boolean)
     external fun drainUsb(handle: Long): Boolean
     external fun closeUsb(handle: Long)

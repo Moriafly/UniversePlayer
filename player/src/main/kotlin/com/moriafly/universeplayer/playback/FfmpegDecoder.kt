@@ -27,6 +27,16 @@ internal sealed interface DecodedFormat {
     ) : DecodedFormat {
         override val fromDsd: Boolean get() = true
     }
+
+    data class IntegerPcm(
+        val sampleRateHz: Int,
+        val channels: Int,
+        val packedBits: Int,
+        val sourceBits: Int,
+    ) : DecodedFormat {
+        override val fromDsd: Boolean get() = false
+        val frameBytes: Int get() = channels * (packedBits / Byte.SIZE_BITS)
+    }
 }
 
 internal class DecoderCancellation : Closeable {
@@ -60,13 +70,6 @@ internal class FfmpegDecoder private constructor(
     val format: DecodedFormat,
     val durationMillis: Long,
 ) : Closeable {
-    fun tag(key: String): String? = NativePlayer.getDecoderTag(handle, key)
-
-    fun replayGain(): ReplayGainLevels = ReplayGainLevels.read(
-        ::tag,
-        DoubleArray(4).also { NativePlayer.getDecoderReplayGain(handle, it) },
-    )
-
     val sourceSizeBytes: Long? get() = file.statSize.takeIf { it >= 0L }
 
     fun tag(key: String): String? = NativePlayer.getDecoderTag(handle, key)
@@ -104,8 +107,9 @@ internal class FfmpegDecoder private constructor(
             pcmOutput: DecodedFormat.Pcm? = null,
             outputSampleRateHz: Int = pcmOutput?.sampleRateHz ?: 0,
             preserveSourcePcm: Boolean = false,
+            tryIntegerPcm: Boolean = false,
         ): FfmpegDecoder {
-            val nativeFormat = LongArray(4)
+            val nativeFormat = LongArray(NativePlayer.DecoderFormatSize)
             val file = resolver.openFileDescriptor(uri, "r", cancellation.providerSignal)
                 ?: throw IOException("Unable to open audio source")
             val handle = try {
@@ -117,6 +121,7 @@ internal class FfmpegDecoder private constructor(
                     format = nativeFormat,
                     outputSampleRateHz = outputSampleRateHz,
                     outputChannels = if (preserveSourcePcm) -1 else pcmOutput?.channels ?: 0,
+                    tryIntegerPcm = tryIntegerPcm,
                 )
             } catch (error: Exception) {
                 try {
@@ -128,14 +133,16 @@ internal class FfmpegDecoder private constructor(
             }
 
             val (sampleRateHz, dsdBitRate, channels, durationMillis) = nativeFormat
-            val format = if (sampleRateHz != 0L) {
-                DecodedFormat.Pcm(
+            val format = when {
+                nativeFormat[4] > 0 -> DecodedFormat.IntegerPcm(
+                    sampleRateHz.toInt(), channels.toInt(), nativeFormat[4].toInt(), nativeFormat[5].toInt(),
+                )
+                sampleRateHz != 0L -> DecodedFormat.Pcm(
                     sampleRateHz = sampleRateHz.toInt(),
                     channels = channels.toInt(),
                     fromDsd = dsdBitRate != 0L,
                 )
-            } else {
-                DecodedFormat.Dsd(
+                else -> DecodedFormat.Dsd(
                     dsdBitRate = dsdBitRate.toInt(),
                     channels = channels.toInt(),
                 )
@@ -166,10 +173,12 @@ suspend fun inspectAudioFile(resolver: ContentResolver, uri: Uri, tagNames: Set<
                     durationMillis = decoder.durationMillis,
                     sampleRateHz = when (format) {
                         is DecodedFormat.Pcm -> format.sampleRateHz
+                        is DecodedFormat.IntegerPcm -> format.sampleRateHz
                         is DecodedFormat.Dsd -> format.dsdBitRate
                     },
                     channels = when (format) {
                         is DecodedFormat.Pcm -> format.channels
+                        is DecodedFormat.IntegerPcm -> format.channels
                         is DecodedFormat.Dsd -> format.channels
                     },
                     tags = buildMap {

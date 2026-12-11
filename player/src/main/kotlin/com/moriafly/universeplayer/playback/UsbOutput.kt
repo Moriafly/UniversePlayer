@@ -32,7 +32,17 @@ internal class UsbOutput private constructor(
     override val format: PlaybackFormat,
 ) : AudioOutput {
     private var bytesWritten = 0L
-    override val positionMillis: Long get() = bytesWritten * 1000 / bytesPerSecond
+    private val pcmReading = LongArray(2)
+    val pcmVerified: Boolean get() = pcmReading[1] != 0L
+    override val positionMillis: Long
+        get() = when (val output = format) {
+            is PlaybackFormat.UsbPcm -> pcmReading[0] * 1_000 / output.sampleRateHz
+            else -> bytesWritten * 1_000 / bytesPerSecond
+        }
+
+    fun readPcmStatus() {
+        NativePlayer.usbPcmStatus(handle, pcmReading)
+    }
 
     override fun setPlaying(playing: Boolean) {
         NativePlayer.setUsbPlaying(handle, playing)
@@ -64,10 +74,16 @@ internal class UsbOutput private constructor(
         suspend fun open(
             manager: UsbManager,
             device: UsbDevice,
-            source: DecodedFormat.Dsd,
+            source: DecodedFormat,
             dsdOutput: DsdOutput,
         ): UsbOutput {
-            check(dsdOutput != DsdOutput.D2P)
+            val integer = source as? DecodedFormat.IntegerPcm
+            val dsd = source as? DecodedFormat.Dsd
+            check(integer != null || dsd != null && dsdOutput != DsdOutput.D2P)
+            val sourceRate = integer?.sampleRateHz ?: checkNotNull(dsd).dsdBitRate
+            val channels = integer?.channels ?: checkNotNull(dsd).channels
+            val bytesPerSecond = if (integer != null) sourceRate.toLong() * integer.frameBytes
+            else sourceRate.toLong() * channels / Byte.SIZE_BITS
             val connection = manager.openDevice(device) ?: throw IOException("Unable to open USB DAC")
             val claimed = mutableListOf<UsbInterface>()
             try {
@@ -109,7 +125,7 @@ internal class UsbOutput private constructor(
                         unavailable.add(id)
                     }
                 }
-                val nativeFormat = IntArray(3)
+                val nativeFormat = IntArray(4)
                 val handle = NativePlayer.openUsb(
                     fd = connection.fileDescriptor,
                     identity = identity,
@@ -119,28 +135,34 @@ internal class UsbOutput private constructor(
                     configuration = configurationId,
                     claimed = claimed.map { it.id }.toIntArray(),
                     unavailable = unavailable.toIntArray(),
-                    bitRate = source.dsdBitRate,
-                    channels = source.channels,
-                    dop = dsdOutput == DsdOutput.DOP,
+                    sourceRate = sourceRate,
+                    channels = channels,
+                    dop = dsd != null && dsdOutput == DsdOutput.DOP,
+                    integerBits = integer?.packedBits ?: 0,
                     format = nativeFormat,
                 )
-                val (carrierSampleRateHz, dsdBitRate, channels) = nativeFormat
-                val format = if (carrierSampleRateHz != 0) {
-                    PlaybackFormat.Dop(
-                        carrierSampleRateHz = carrierSampleRateHz,
-                        channels = channels,
+                val (carrierSampleRateHz, dsdBitRate, outputChannels, wireBits) = nativeFormat
+                val format = when {
+                    integer != null -> PlaybackFormat.UsbPcm(
+                        sampleRateHz = carrierSampleRateHz,
+                        channels = outputChannels,
+                        sourceBits = integer.sourceBits,
+                        wireBits = wireBits,
                     )
-                } else {
-                    PlaybackFormat.NativeDsd(
+                    carrierSampleRateHz != 0 -> PlaybackFormat.Dop(
+                        carrierSampleRateHz = carrierSampleRateHz,
+                        channels = outputChannels,
+                    )
+                    else -> PlaybackFormat.NativeDsd(
                         dsdBitRate = dsdBitRate,
-                        channels = channels,
+                        channels = outputChannels,
                     )
                 }
                 return UsbOutput(
                     handle = handle,
                     connection = connection,
                     claimed = claimed,
-                    bytesPerSecond = source.dsdBitRate.toLong() * source.channels / 8,
+                    bytesPerSecond = bytesPerSecond,
                     format = format,
                 )
             } catch (error: Exception) {

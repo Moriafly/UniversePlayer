@@ -31,6 +31,31 @@ import kotlin.math.sin
 @RunWith(AndroidJUnit4::class)
 class AudioPlayerTest {
     @Test
+    fun exclusivePreferenceFallsBackToAndroidWithoutAnAttachedDac() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.getSystemService(android.hardware.usb.UsbManager::class.java)
+        org.junit.Assume.assumeTrue(manager.playbackDevices().isEmpty())
+        val file = File.createTempFile("usb-pcm-fallback-", ".wav", context.cacheDir)
+        file.writeBytes(pcmWav(ByteArray(48_000 * 4)))
+        val player = withContext(Dispatchers.Main) {
+            AudioPlayer(context).apply {
+                setUsesAudioFocus(false)
+                setUsbPcmPreferred(true)
+                load(Uri.fromFile(file))
+                play()
+            }
+        }
+        try {
+            val playing = withTimeout(3_000) { player.state.first { it.phase == PlaybackPhase.PLAYING } }
+            assertEquals(PlaybackFormat.Pcm(48_000, 2, fromDsd = false), playing.format)
+            assertTrue(!playing.usbPcmVerified)
+        } finally {
+            withContext(Dispatchers.Main) { player.close() }
+            file.delete()
+        }
+    }
+
+    @Test
     fun appliesCrossfeedOnLivePcmAndKeepsItAcrossSeek() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("crossfeed-output", ".wav", context.cacheDir)

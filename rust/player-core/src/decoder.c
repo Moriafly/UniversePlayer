@@ -19,6 +19,8 @@ typedef struct {
     int pcm_sample_rate_hz;
     int dsd_bit_rate;
     int channels;
+    int packed_integer_bits;
+    int source_integer_bits;
 } AudioFormat;
 
 typedef struct {
@@ -184,7 +186,9 @@ static int receive_frame(Decoder *decoder)
     }
 }
 
-static int configure_output(Decoder *decoder, int dsd, int raw_dsd,
+int up_decoder_integer_bits(const Decoder *decoder);
+
+static int configure_output(Decoder *decoder, int dsd, int raw_dsd, int try_integer_pcm,
                             int output_rate, int output_channels)
 {
     const AVFrame *frame = decoder->frame;
@@ -206,6 +210,16 @@ static int configure_output(Decoder *decoder, int dsd, int raw_dsd,
     };
     if (dsd && raw_dsd)
         return 0;
+
+    if (try_integer_pcm && !dsd && !output_rate && !output_channels && channels <= 2) {
+        const int bits = up_decoder_integer_bits(decoder);
+        const int storage = av_get_bytes_per_sample(frame->format) * 8;
+        if (bits > 0 && bits <= 32 && storage >= bits && storage <= 32) {
+            decoder->output.source_integer_bits = bits;
+            decoder->output.packed_integer_bits = bits <= 16 ? 16 : bits <= 24 ? 24 : 32;
+            return 0;
+        }
+    }
 
     const int preserve_pcm = output_channels < 0 && !dsd;
     // Preserve the source rate where AudioTrack supports it. DSD's FFmpeg
@@ -289,7 +303,7 @@ static int receive_audio(Decoder *decoder)
     }
 }
 
-int up_decoder_open(int fd, int cancel_fd, int raw_dsd, int64_t start_ms,
+int up_decoder_open(int fd, int cancel_fd, int raw_dsd, int try_integer_pcm, int64_t start_ms,
                     int output_rate, int output_channels,
                     Decoder **result, AudioFormat *format, int64_t *duration_ms)
 {
@@ -359,7 +373,7 @@ int up_decoder_open(int fd, int cancel_fd, int raw_dsd, int64_t start_ms,
     status = receive_audio(decoder);
     if (status < 0)
         goto fail;
-    status = configure_output(decoder, dsd, raw_dsd, output_rate, output_channels);
+    status = configure_output(decoder, dsd, raw_dsd, try_integer_pcm, output_rate, output_channels);
     if (status < 0)
         goto fail;
     *format = decoder->output;
@@ -371,14 +385,59 @@ fail:
     return status;
 }
 
+static int pack_integer_frame(Decoder *decoder, uint8_t *output, int capacity)
+{
+    AVFrame *frame = decoder->frame;
+    const int channels = decoder->output.channels;
+    const int planar = av_sample_fmt_is_planar(frame->format);
+    const int input_bytes = av_get_bytes_per_sample(frame->format);
+    const int output_bytes = decoder->output.packed_integer_bits / 8;
+    const int available = frame->nb_samples - decoder->frame_offset;
+    const int frames = available < capacity ? available : capacity;
+    for (int i = 0; i < frames; i++) {
+        const int position = decoder->frame_offset + i;
+        for (int channel = 0; channel < channels; channel++) {
+            const uint8_t *input = planar
+                ? frame->extended_data[channel] + (size_t)position * input_bytes
+                : frame->data[0] + ((size_t)position * channels + channel) * input_bytes;
+            uint32_t sample;
+            if (input_bytes == 1) {
+                // FFmpeg exposes eight-bit PCM as unsigned even for a signed file.
+                sample = (uint32_t)((int)*input - 128) << 24;
+            } else if (input_bytes == 2) {
+                uint16_t value;
+                memcpy(&value, input, sizeof(value));
+                sample = (uint32_t)value << 16;
+            } else {
+                memcpy(&sample, input, sizeof(sample));
+            }
+            // FFmpeg left-aligns the valid bits in its native integer container.
+            const int discarded = 32 - output_bytes * 8;
+            if (discarded && (sample & ((UINT32_C(1) << discarded) - 1)))
+                return AVERROR_INVALIDDATA;
+            sample >>= discarded;
+            for (int j = 0; j < output_bytes; j++) {
+                *output++ = (uint8_t)(sample >> (j * 8));
+            }
+        }
+    }
+    decoder->frame_offset += frames;
+    if (decoder->frame_offset == frame->nb_samples) {
+        av_frame_unref(frame);
+        decoder->frame_offset = 0;
+    }
+    return frames * channels * output_bytes;
+}
+
 int up_decoder_read(Decoder *decoder, uint8_t *data, int capacity)
 {
     if (cancelled(decoder))
         return AVERROR_EXIT;
     AVFrame *frame = decoder->frame;
-    const int raw_dsd = !decoder->resampler;
+    const int integer_bytes = decoder->output.packed_integer_bits / 8;
+    const int raw_dsd = !decoder->resampler && !integer_bytes;
     const int frame_bytes = decoder->output.channels
-        * (raw_dsd ? 1 : (int)sizeof(float));
+        * (raw_dsd ? 1 : integer_bytes ? integer_bytes : (int)sizeof(float));
     const int output_capacity = capacity / frame_bytes;
     if (output_capacity == 0)
         return AVERROR(EINVAL);
@@ -407,6 +466,9 @@ int up_decoder_read(Decoder *decoder, uint8_t *data, int capacity)
                 return AVERROR_INPUT_CHANGED;
         }
 
+        if (integer_bytes) {
+            return pack_integer_frame(decoder, data, output_capacity);
+        }
         if (raw_dsd) {
             // AV_SAMPLE_FMT_DSD is packed, chronological and MSB first.
             int samples = frame->nb_samples - decoder->frame_offset;

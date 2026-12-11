@@ -79,6 +79,8 @@ class AudioPlayer(
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
     private var usesAudioFocus = true
+    private var preferUsbPcm = false
+    private val declinedPcmDevices = mutableSetOf<String>()
     private var closed = false
 
     private val routeReceiver = object : BroadcastReceiver() {
@@ -88,6 +90,7 @@ class AudioPlayer(
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     @Suppress("DEPRECATION")
                     val removed = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    removed?.deviceName?.let(declinedPcmDevices::remove)
                     val deviceName = session?.usbDeviceName
                     if (deviceName != null && deviceName == removed?.deviceName) {
                         cancelSession()
@@ -164,6 +167,11 @@ class AudioPlayer(
         val previous = session
         if (previous != null) {
             if (previous.intent.request != PlayRequest.WAIT_FOR_FOCUS) {
+                if (canSwitchToAttachedDac(previous)) {
+                    stop()
+                    play()
+                    return
+                }
                 updatePlayRequest(previous, PlayRequest.PLAY)
             }
             return
@@ -171,6 +179,7 @@ class AudioPlayer(
         val next = Session(
             uri = uri,
             dsdOutput = mutableState.value.dsdOutput,
+            preferUsbPcm = preferUsbPcm,
             startPositionMillis = if (state.value.phase == PlaybackPhase.ENDED) sourceRange?.startMillis ?: 0
             else state.value.positionMillis,
             endPositionMillis = sourceRange?.endMillis,
@@ -253,6 +262,28 @@ class AudioPlayer(
         crossfeedSettings = settings
     }
 
+    fun setUsbPcmPreferred(enabled: Boolean) {
+        if (preferUsbPcm == enabled) return
+        preferUsbPcm = enabled
+        declinedPcmDevices.clear()
+        val active = session ?: return
+        if (active.decodedFormat?.fromDsd == true) return
+        val routeMayChange = if (enabled) usbPcmDevice() != null else active.attemptedPcmDevice != null
+        if (routeMayChange) {
+            val resume = active.intent.playing
+            stop()
+            if (resume) play()
+        }
+    }
+
+    fun onUsbAudioConnected() {
+        val active = session ?: return
+        if (active.intent.playing && canSwitchToAttachedDac(active)) {
+            stop()
+            play()
+        }
+    }
+
     fun setMeasuredReplayGain(measured: MeasuredReplayGain?) {
         sourceReplayGain = measured
         session?.let {
@@ -279,7 +310,7 @@ class AudioPlayer(
 
     fun pause() {
         val active = session ?: return
-        if (active.intent.request == PlayRequest.WAIT_FOR_FOCUS || active.decodedFormat !is DecodedFormat.Dsd) {
+        if (active.intent.request == PlayRequest.WAIT_FOR_FOCUS || active.usbDeviceName == null) {
             abandonFocus()
         }
         updatePlayRequest(active, PlayRequest.PAUSE)
@@ -297,7 +328,7 @@ class AudioPlayer(
     }
 
     fun pauseAndReleaseUsbOutput() {
-        if (session?.decodedFormat is DecodedFormat.Dsd) {
+        if (session?.usbDeviceName != null) {
             stop()
         } else {
             pause()
@@ -369,94 +400,133 @@ class AudioPlayer(
             mix = previous.mix.takeIf { retainMix },
             playbackSpeed = if (retainMix) previous.playbackSpeed else 1f,
             rateAdjustmentRejected = retainMix && previous.rateAdjustmentRejected,
+            usbPcmVerified = retainMix && previous.usbPcmVerified,
         )
     }
 
     private suspend fun playSession(active: Session): PlaybackFormat = coroutineScope {
         try {
-            val initial = playbackStep(PlaybackFailure.SOURCE) {
-                openInput(
-                    this,
-                    active,
-                    active.uri,
-                    active.startPositionMillis,
-                    active.endPositionMillis,
-                    measuredReplayGain = active.measuredReplayGain,
-                )
-            }
-            active.currentInput = initial
-            val source = playbackStep(PlaybackFailure.SOURCE) { initial.awaitHeader() }
-            if (session === active && source.durationMillis > 0) {
-                mutableState.value = state.value.copy(durationMillis = source.durationMillis)
-            }
-            val decodedFormat = source.format
-            active.decodedFormat = decodedFormat
-            if (decodedFormat.fromDsd && active.dsdOutput != mutableState.value.dsdOutput) {
-                stop()
-                throw CancellationException("DSD output changed during preparation")
-            }
-
-            val usbDevice = if (decodedFormat is DecodedFormat.Dsd) {
-                active.awaitPlayIntent()
-                selectUsbDevice(active)
-            } else {
-                null
-            }
-            val transitions = if (decodedFormat is DecodedFormat.Pcm && !decodedFormat.fromDsd) {
-                PcmTransitions(
-                    format = decodedFormat,
-                    initial = initial,
-                    startPositionMillis = active.startPositionMillis,
-                    prefetch = { request, tail ->
-                        val gapless = request.overlapMillis == 0L
-                        openInput(
-                            scope = active.prefetchScope,
-                            session = active,
-                            uri = request.uri,
-                            positionMillis = request.range?.startMillis ?: 0L,
-                            endPositionMillis = request.range?.endMillis,
-                            pcmOutput = decodedFormat.takeUnless { gapless },
-                            introMillis = when {
-                                gapless -> 250
-                                tail != null -> request.overlapMillis + AdaptiveTransition.SILENCE_LIMIT_MILLIS + TempoMatching.RETURN_MILLIS
-                                else -> request.overlapMillis
-                            },
-                            transitionTail = tail,
-                            measuredReplayGain = request.measuredReplayGain,
-                        )
-                    },
-                    onStart = { request, input, duration, position, mix ->
-                        startTransition(active, request, input, duration, position, mix)
-                    },
-                )
-            } else {
-                null
-            }
-            withContext(Dispatchers.IO) {
-                var completedFormat: PlaybackFormat? = null
-                while (completedFormat == null) {
-                    val intent = active.awaitPlayIntent()
-                    // Source preparation and USB permission do not hold the output lock.
-                    completedFormat = outputLock.withLock {
-                        if (requestFocusIfCurrent(active, intent)) {
-                            playOutput(
-                                active = active,
-                                initial = initial,
-                                source = source,
-                                usbDevice = usbDevice,
-                                transitions = transitions,
-                            )
-                        } else {
-                            null
-                        }
-                    }
+            var preferredDevice = if (active.preferUsbPcm) usbPcmDevice() else null
+            active.attemptedPcmDevice = preferredDevice?.deviceName
+            var completed: PlaybackFormat? = null
+            while (completed == null) {
+                val initial = playbackStep(PlaybackFailure.SOURCE) {
+                    openInput(
+                        this,
+                        active,
+                        active.uri,
+                        active.startPositionMillis,
+                        active.endPositionMillis,
+                        measuredReplayGain = active.measuredReplayGain,
+                        tryIntegerPcm = preferredDevice != null,
+                    )
                 }
-                completedFormat
+                active.currentInput = initial
+                val source = playbackStep(PlaybackFailure.SOURCE) { initial.awaitHeader() }
+                try {
+                    completed = playPrepared(active, initial, source, preferredDevice)
+                } catch (_: UsbPcmSetupFailed) {
+                    initial.cancel()
+                    initial.awaitClosed()
+                    active.usbDeviceName = null
+                    preferredDevice = null
+                }
             }
+            completed
         } finally {
             active.cancelInputs()
             // A speculative input can still be waiting for its ring to empty.
             coroutineContext.cancelChildren()
+        }
+    }
+
+    private suspend fun playPrepared(
+        active: Session,
+        initial: PlaybackInput,
+        source: PreparedAudio,
+        preferredDevice: UsbDevice?,
+    ): PlaybackFormat {
+        if (session === active && source.durationMillis > 0) {
+            mutableState.value = state.value.copy(durationMillis = source.durationMillis)
+        }
+        val decodedFormat = source.format
+        active.decodedFormat = decodedFormat
+        if (decodedFormat.fromDsd && active.dsdOutput != mutableState.value.dsdOutput) {
+            stop()
+            throw CancellationException("DSD output changed during preparation")
+        }
+
+        val usbDevice = when (decodedFormat) {
+            is DecodedFormat.Dsd -> {
+                active.awaitPlayIntent()
+                selectUsbDevice(active)
+            }
+            is DecodedFormat.IntegerPcm -> {
+                active.awaitPlayIntent()
+                val device = checkNotNull(preferredDevice)
+                try {
+                    if (!allowUsbDevice(active, device)) {
+                        declinedPcmDevices.add(device.deviceName)
+                        throw UsbPcmSetupFailed()
+                    }
+                } catch (error: PlaybackException) {
+                    throw UsbPcmSetupFailed(error)
+                }
+                device
+            }
+            is DecodedFormat.Pcm -> null
+        }
+        val reviewUsbAtNextTrack = active.preferUsbPcm && usbPcmDevice() != null
+        val transitions = if (decodedFormat is DecodedFormat.Pcm && !decodedFormat.fromDsd && !reviewUsbAtNextTrack) {
+            PcmTransitions(
+                format = decodedFormat,
+                initial = initial,
+                startPositionMillis = active.startPositionMillis,
+                prefetch = { request, tail ->
+                    val gapless = request.overlapMillis == 0L
+                    openInput(
+                        scope = active.prefetchScope,
+                        session = active,
+                        uri = request.uri,
+                        positionMillis = request.range?.startMillis ?: 0L,
+                        endPositionMillis = request.range?.endMillis,
+                        pcmOutput = decodedFormat.takeUnless { gapless },
+                        introMillis = when {
+                            gapless -> 250
+                            tail != null -> request.overlapMillis + AdaptiveTransition.SILENCE_LIMIT_MILLIS + TempoMatching.RETURN_MILLIS
+                            else -> request.overlapMillis
+                        },
+                        transitionTail = tail,
+                        measuredReplayGain = request.measuredReplayGain,
+                    )
+                },
+                onStart = { request, input, duration, position, mix ->
+                    startTransition(active, request, input, duration, position, mix)
+                },
+            )
+        } else {
+            null
+        }
+        return withContext(Dispatchers.IO) {
+            var completedFormat: PlaybackFormat? = null
+            while (completedFormat == null) {
+                val intent = active.awaitPlayIntent()
+                // Source preparation and USB permission do not hold the output lock.
+                completedFormat = outputLock.withLock {
+                    if (requestFocusIfCurrent(active, intent)) {
+                        playOutput(
+                            active = active,
+                            initial = initial,
+                            source = source,
+                            usbDevice = usbDevice,
+                            transitions = transitions,
+                        )
+                    } else {
+                        null
+                    }
+                }
+            }
+            completedFormat
         }
     }
 
@@ -470,6 +540,7 @@ class AudioPlayer(
         introMillis: Long = 0,
         transitionTail: TransitionTail? = null,
         measuredReplayGain: MeasuredReplayGain?,
+        tryIntegerPcm: Boolean = false,
     ): PlaybackInput {
         val cancellation = session.newInput()
         return PlaybackInput(
@@ -481,6 +552,7 @@ class AudioPlayer(
             passthroughDsd = session.dsdOutput != DsdOutput.D2P,
             cancellation = cancellation,
             outputFormat = pcmOutput,
+            tryIntegerPcm = tryIntegerPcm,
             introMillis = introMillis,
             transitionTail = transitionTail,
             measuredReplayGain = measuredReplayGain,
@@ -539,10 +611,18 @@ class AudioPlayer(
                     dsdOutput = active.dsdOutput,
                 )
             }
+            is DecodedFormat.IntegerPcm -> try {
+                playbackStep(PlaybackFailure.USB_FORMAT) {
+                    UsbOutput.open(usbManager, checkNotNull(usbDevice), decodedFormat, active.dsdOutput)
+                }
+            } catch (error: PlaybackException) {
+                Log.w("UniversePlayer", "Exclusive USB PCM setup failed", error.cause)
+                throw UsbPcmSetupFailed(error)
+            }
         }
         val failure = when (decodedFormat) {
             is DecodedFormat.Pcm -> PlaybackFailure.SYSTEM_OUTPUT
-            is DecodedFormat.Dsd -> PlaybackFailure.USB_STREAM
+            is DecodedFormat.Dsd, is DecodedFormat.IntegerPcm -> PlaybackFailure.USB_STREAM
         }
         try {
             val convolver = (output.format as? PlaybackFormat.Pcm)?.let { format ->
@@ -582,6 +662,7 @@ class AudioPlayer(
         val equalizer = pcmFormat?.let(::PcmEqualizer)
         val crossfeed = PcmCrossfeed.forOutput(output.format, crossfeedSettings)
         val pcmOutput = output as? PcmOutput
+        val directPcmOutput = (output as? UsbOutput)?.takeIf { it.format is PlaybackFormat.UsbPcm }
         var spectrumCapture: PcmSpectrumCapture? = null
         var buffer: ByteBuffer? = null
         var bufferInput: PlaybackInput? = null
@@ -647,6 +728,7 @@ class AudioPlayer(
                             failure = null,
                             playbackSpeed = outputSpeed * (transitions?.speedAt(pcmOutput?.positionFrames ?: 0) ?: 1f),
                             rateAdjustmentRejected = rateRejected,
+                            usbPcmVerified = directPcmOutput?.pcmVerified == true,
                         )
                     }
                 }
@@ -655,6 +737,7 @@ class AudioPlayer(
             val pending = buffer
             val now = SystemClock.elapsedRealtime()
             if (playing && now - lastPositionUpdate >= 80) {
+                playbackStep(outputFailure) { directPcmOutput?.readPcmStatus() }
                 val position = if (transitions != null && pcmOutput != null) {
                     transitions.positionMillis(pcmOutput.positionFrames)
                 } else {
@@ -674,6 +757,7 @@ class AudioPlayer(
                             playbackSpeed = speed * outputSpeed,
                             rateAdjustmentRejected = rateRejected,
                             renderedAudioMillis = rendered,
+                            usbPcmVerified = directPcmOutput?.pcmVerified == true,
                         )
                     }
                 }
@@ -700,11 +784,13 @@ class AudioPlayer(
                 }
                 endOfInput -> {
                     if (playbackStep(outputFailure) { output.drain() }) {
+                        playbackStep(outputFailure) { directPcmOutput?.readPcmStatus() }
                         val rendered = sampleOutput()
                         withContext(Dispatchers.Main.immediate) {
                             if (session === active) {
                                 mutableState.value = state.value.copy(
                                     renderedAudioMillis = rendered,
+                                    usbPcmVerified = directPcmOutput?.pcmVerified == true,
                                 )
                             }
                         }
@@ -755,17 +841,28 @@ class AudioPlayer(
             throw PlaybackException(PlaybackFailure.USB_MULTIPLE)
         }
         val device = devices.single()
+        if (!allowUsbDevice(active, device)) throw PlaybackException(PlaybackFailure.USB_PERMISSION)
+        return device
+    }
+
+    private fun usbPcmDevice(): UsbDevice? =
+        usbManager.playbackDevices().singleOrNull()?.takeUnless { it.deviceName in declinedPcmDevices }
+
+    private fun canSwitchToAttachedDac(active: Session): Boolean {
+        val decoded = active.decodedFormat as? DecodedFormat.Pcm ?: return false
+        if (!preferUsbPcm || decoded.fromDsd || state.value.phase == PlaybackPhase.PREPARING) return false
+        val device = usbPcmDevice() ?: return false
+        return device.deviceName != active.attemptedPcmDevice
+    }
+
+    private suspend fun allowUsbDevice(active: Session, device: UsbDevice): Boolean {
         active.usbDeviceName = device.deviceName
-        val granted = playbackStep(PlaybackFailure.USB_PERMISSION) {
+        return playbackStep(PlaybackFailure.USB_PERMISSION) {
             usbManager.requestPlaybackPermission(
                 context = context,
                 device = device,
             )
         }
-        if (!granted) {
-            throw PlaybackException(PlaybackFailure.USB_PERMISSION)
-        }
-        return device
     }
 
     private suspend fun requestFocusIfCurrent(
@@ -838,6 +935,7 @@ class AudioPlayer(
     private class Session(
         val uri: Uri,
         val dsdOutput: DsdOutput,
+        val preferUsbPcm: Boolean,
         val startPositionMillis: Long,
         val endPositionMillis: Long?,
         var measuredReplayGain: MeasuredReplayGain?,
@@ -853,6 +951,7 @@ class AudioPlayer(
         val intentChanges = Channel<Unit>(Channel.CONFLATED)
         var decodedFormat: DecodedFormat? = null
         var usbDeviceName: String? = null
+        var attemptedPcmDevice: String? = null
 
         fun newInput(): DecoderCancellation = synchronized(inputs) {
             if (cancelled) {
@@ -908,6 +1007,8 @@ private class PlaybackException(
     val failure: PlaybackFailure,
     cause: Throwable? = null,
 ) : Exception(cause)
+
+private class UsbPcmSetupFailed(cause: Throwable? = null) : Exception(cause)
 
 private suspend inline fun <T> playbackStep(
     failure: PlaybackFailure,

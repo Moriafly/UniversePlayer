@@ -340,12 +340,14 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openDe
     info: JLongArray,
     output_rate: jint,
     output_channels: jint,
+    try_integer_pcm: jboolean,
 ) -> jlong {
     call(env, |env| {
         let (decoder, format) = Decoder::open(
             fd,
             cancel_fd,
             raw_dsd != 0,
+            try_integer_pcm != 0,
             start_ms,
             output_rate,
             output_channels,
@@ -452,9 +454,10 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openUs
     configuration: jint,
     claimed: JIntArray,
     unavailable: JIntArray,
-    bit_rate: jint,
+    source_rate: jint,
     channels: jint,
     dop: jboolean,
+    integer_bits: jint,
     format: JIntArray,
 ) -> jlong {
     call(env, |env| {
@@ -471,12 +474,27 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openUs
         let (output, negotiated) = UsbOutput::open(
             fd,
             info,
-            bit_rate.try_into()?,
+            source_rate.try_into()?,
             channels.try_into()?,
             dop != 0,
+            integer_bits.try_into()?,
         )?;
         env.set_int_array_region(&format, 0, &negotiated)?;
         Ok(Box::into_raw(Box::new(output)) as jlong)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_usbPcmStatus(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    reading: JLongArray,
+) {
+    call(env, |env| {
+        let output = unsafe { &*(handle as *const UsbOutput) };
+        env.set_long_array_region(&reading, 0, &output.pcm_status()?)?;
+        Ok(())
     })
 }
 

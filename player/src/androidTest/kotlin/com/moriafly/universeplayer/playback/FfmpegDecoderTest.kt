@@ -24,6 +24,75 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FfmpegDecoderTest {
     @Test
+    fun exclusiveIntegerDecoderRetainsEverySampleBitAndTheSourceRate() {
+        for (bits in listOf(16, 24, 32)) {
+            val bytesPerSample = bits / Byte.SIZE_BITS
+            val bytesPerFrame = bytesPerSample * 2
+            val rate = 384_000
+            val samples = intArrayOf(0x01000001, 0x80000001.toInt(), 0x12345679, 0x7ffffffe, -1, 0)
+            val original = littleEndian(samples.size * bytesPerSample) {
+                for (sample in samples) {
+                    repeat(bytesPerSample) { index -> put((sample ushr (index * 8)).toByte()) }
+                }
+            }
+            withDecoder(".wav", pcmWav(original, sampleRateHz = rate, bits = bits), true, tryIntegerPcm = true) { decoder ->
+                assertEquals(DecodedFormat.IntegerPcm(rate, 2, bits, bits), decoder.format)
+                val buffer = ByteBuffer.allocateDirect(bytesPerFrame + 1)
+                val decoded = ByteArrayOutputStream()
+                repeat(3) {
+                    assertEquals(bytesPerFrame, decoder.read(buffer))
+                    decoded.write(ByteArray(buffer.remaining()).also { buffer.get(it) })
+                }
+                assertEquals(0, decoder.read(buffer))
+                assertArrayEquals(original, decoded.toByteArray())
+            }
+        }
+    }
+
+    @Test
+    fun exclusiveDecoderPreservesFrameOffsetsAndUsesSystemFormatForFloat() {
+        val rate = 48_000
+        val original = littleEndian(120 * Int.SIZE_BYTES) {
+            repeat(120) { frame -> putInt(0x33000000 + frame) }
+        }
+        withDecoder(
+            ".wav", pcmWav(original, sampleRateHz = rate, channels = 1, bits = 32), true,
+            startPositionMillis = 1, tryIntegerPcm = true,
+        ) { decoder ->
+            val buffer = ByteBuffer.allocateDirect(128).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(128, decoder.read(buffer))
+            assertEquals(0x33000000 + 48, buffer.int)
+        }
+
+        val floats = littleEndian(2 * Float.SIZE_BYTES) { putFloat(0.3f).putFloat(-0.3f) }
+        withDecoder(".wav", pcmWav(floats, channels = 1, bits = 32, floating = true), true, tryIntegerPcm = true) { decoder ->
+            assertEquals(DecodedFormat.Pcm(rate, 1, fromDsd = false), decoder.format)
+            val buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+            assertEquals(floats.size, decoder.read(buffer))
+            assertEquals(0.3f, buffer.float, 0f)
+        }
+    }
+
+    @Test
+    fun exclusiveDecoderInterleavesAlacWithoutReducingItsTwentyFourBitSamples() {
+        val original = littleEndian(64 * 6) {
+            repeat(64) { frame ->
+                for (sample in intArrayOf(0x126780 + frame, -0x432120 + frame)) {
+                    repeat(3) { index -> put((sample ushr (index * 8)).toByte()) }
+                }
+            }
+        }
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val input = assets.open("integer-24-alac.m4a").use { it.readBytes() }
+        withDecoder(".m4a", input, true, tryIntegerPcm = true) { decoder ->
+            assertEquals(DecodedFormat.IntegerPcm(48_000, 2, 24, 24), decoder.format)
+            val decoded = ByteBuffer.allocateDirect(original.size)
+            assertEquals(original.size, decoder.read(decoded))
+            assertArrayEquals(original, ByteArray(decoded.remaining()).also { decoded.get(it) })
+        }
+    }
+
+    @Test
     fun pcmWavDecodesToPcmInPassthroughMode() {
         val samples = shortArrayOf(16_384, -16_384, 4_096, -4_096)
         val pcm = littleEndian(samples.size * Short.SIZE_BYTES) {
@@ -229,7 +298,7 @@ class FfmpegDecoderTest {
                             cancelFd = cancellation.fd,
                             passthroughDsd = false,
                             startPositionMillis = 0,
-                            format = LongArray(4),
+                            format = LongArray(NativePlayer.DecoderFormatSize),
                         )
                         try {
                             opened.countDown()
@@ -298,6 +367,7 @@ class FfmpegDecoderTest {
         input: ByteArray,
         passthroughDsd: Boolean,
         startPositionMillis: Long = 0,
+        tryIntegerPcm: Boolean = false,
         verify: (FfmpegDecoder) -> Unit,
     ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -311,6 +381,7 @@ class FfmpegDecoderTest {
                     passthroughDsd = passthroughDsd,
                     cancellation = cancellation,
                     startPositionMillis = startPositionMillis,
+                    tryIntegerPcm = tryIntegerPcm,
                 ).use(verify)
             }
         } finally {
@@ -384,17 +455,20 @@ internal fun pcmWav(
     declaredDataSize: Int = data.size,
     sampleRateHz: Int = 48_000,
     channels: Int = 2,
+    bits: Int = 16,
+    floating: Boolean = false,
 ): ByteArray = ByteBuffer.allocate(44 + data.size).order(ByteOrder.LITTLE_ENDIAN).apply {
     put("RIFF".toByteArray(Charsets.US_ASCII))
     putInt(36 + declaredDataSize)
     put("WAVEfmt ".toByteArray(Charsets.US_ASCII))
     putInt(16)
-    putShort(1)
+    putShort(if (floating) 3 else 1)
     putShort(channels.toShort())
     putInt(sampleRateHz)
-    putInt(sampleRateHz * channels * Short.SIZE_BYTES)
-    putShort((channels * Short.SIZE_BYTES).toShort())
-    putShort(16)
+    val frameBytes = channels * (bits / Byte.SIZE_BITS)
+    putInt(sampleRateHz * frameBytes)
+    putShort(frameBytes.toShort())
+    putShort(bits.toShort())
     put("data".toByteArray(Charsets.US_ASCII))
     putInt(declaredDataSize)
     put(data)
