@@ -44,11 +44,15 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.mediarouter)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.salt.ui)
     implementation(libs.glasmio.glass) {
         exclude(group = "io.github.neoruaa.glasmio", module = "glasmio-icons")
     }
+    implementation(libs.glasmio.scaffold)
+    implementation(libs.glasmio.preference)
     implementation(libs.room.runtime)
     implementation(libs.taglib)
     ksp(libs.room.compiler)
