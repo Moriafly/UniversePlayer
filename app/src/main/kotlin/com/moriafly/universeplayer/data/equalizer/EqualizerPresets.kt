@@ -1,10 +1,12 @@
 package com.moriafly.universeplayer.data.equalizer
 
 import android.content.SharedPreferences
+import com.moriafly.universeplayer.playback.CompressorSettings
 import com.moriafly.universeplayer.playback.EqualizerBand
 import com.moriafly.universeplayer.playback.EqualizerFilter
 import com.moriafly.universeplayer.playback.EqualizerMode
 import com.moriafly.universeplayer.playback.EqualizerProfile
+import com.moriafly.universeplayer.playback.PeakLimiterSettings
 import com.moriafly.universeplayer.playback.equalizerFrequencies
 import com.moriafly.universeplayer.playback.equalizerResponse
 import java.util.Locale
@@ -123,6 +125,21 @@ private fun encodeProfile(profile: EqualizerProfile) = JSONObject()
     .put("preampDb", profile.preampDb)
     .put("automaticHeadroom", profile.automaticHeadroom)
     .put("limiter", profile.limiter)
+    .put("compressor", JSONObject()
+        .put("enabled", profile.compressor.enabled)
+        .put("thresholdDb", profile.compressor.thresholdDb)
+        .put("ratio", profile.compressor.ratio)
+        .put("attackMillis", profile.compressor.attackMillis)
+        .put("releaseMillis", profile.compressor.releaseMillis)
+        .put("makeupGainDb", profile.compressor.makeupGainDb)
+        .put("kneeDb", profile.compressor.kneeDb))
+    .put("peakLimiter", profile.peakLimiter?.let { limiter ->
+        JSONObject()
+            .put("enabled", limiter.enabled)
+            .put("inputGainDb", limiter.inputGainDb)
+            .put("ceilingDb", limiter.ceilingDb)
+            .put("releaseMillis", limiter.releaseMillis)
+    })
 
 private fun readProfile(value: JSONObject): EqualizerProfile {
     val graphic = value.getJSONArray("graphic")
@@ -146,6 +163,25 @@ private fun readProfile(value: JSONObject): EqualizerProfile {
         preampDb = value.getDouble("preampDb"),
         automaticHeadroom = value.getBoolean("automaticHeadroom"),
         limiter = value.getBoolean("limiter"),
+        compressor = value.optJSONObject("compressor")?.let { compressor ->
+            CompressorSettings(
+                enabled = compressor.getBoolean("enabled"),
+                thresholdDb = compressor.getDouble("thresholdDb"),
+                ratio = compressor.getDouble("ratio"),
+                attackMillis = compressor.getDouble("attackMillis"),
+                releaseMillis = compressor.getDouble("releaseMillis"),
+                makeupGainDb = compressor.getDouble("makeupGainDb"),
+                kneeDb = compressor.getDouble("kneeDb"),
+            )
+        } ?: CompressorSettings(),
+        peakLimiter = value.optJSONObject("peakLimiter")?.let { limiter ->
+            PeakLimiterSettings(
+                enabled = limiter.getBoolean("enabled"),
+                inputGainDb = limiter.getDouble("inputGainDb"),
+                ceilingDb = limiter.getDouble("ceilingDb"),
+                releaseMillis = limiter.getDouble("releaseMillis"),
+            )
+        },
     )
 }
 
