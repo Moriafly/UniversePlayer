@@ -4,12 +4,17 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.TypeConverters
+import com.moriafly.universeplayer.data.library.SmartPlaylistRuleConverter
+import com.moriafly.universeplayer.data.library.SmartPlaylistRules
 import java.util.UUID
 
 @Entity(tableName = "playlists")
 internal data class Playlist(
     @PrimaryKey val id: UUID,
     val name: String,
+    @TypeConverters(SmartPlaylistRuleConverter::class)
+    val smartRules: SmartPlaylistRules? = null,
 )
 
 @Entity(

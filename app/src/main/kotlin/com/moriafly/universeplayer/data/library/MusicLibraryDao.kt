@@ -112,13 +112,19 @@ internal interface MusicLibraryDao {
     @Query(SONGS_WITH_USER_STATE)
     fun observeSongs(): Flow<List<Song>>
 
+    @Query(SONGS_WITH_USER_STATE)
+    suspend fun getSongs(): List<Song>
+
     @Query(SONG_GENRES)
     fun observeSongGenres(): Flow<List<SongGenre>>
+
+    @Query(SONG_GENRES)
+    suspend fun getSongGenres(): List<SongGenre>
 
     @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE, id")
     fun observePlaylists(): Flow<List<Playlist>>
 
-    @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE, id")
+    @Query("SELECT * FROM playlists WHERE smartRules IS NULL ORDER BY name COLLATE NOCASE, id")
     suspend fun getManualPlaylists(): List<Playlist>
 
     @Query("SELECT * FROM playlists WHERE id = :id")

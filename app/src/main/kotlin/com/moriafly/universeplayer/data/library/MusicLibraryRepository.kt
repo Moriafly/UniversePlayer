@@ -21,6 +21,13 @@ import com.moriafly.universeplayer.data.metadata.GenreDetails
 import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 
 internal class MusicLibraryRepository(
     private val database: PlayerDatabase,
@@ -33,6 +40,45 @@ internal class MusicLibraryRepository(
     fun observePlaylistEntries() = dao.observePlaylistEntries()
     fun observeTrackRedirects() = dao.observeTrackRedirects()
 
+    fun observeSmartPlaylist(rules: SmartPlaylistRules) = combine(
+        dao.observeSongs().distinctUntilChanged(),
+        if (rules.usesGenres) dao.observeSongGenres().distinctUntilChanged() else flowOf(emptyList()),
+        flow {
+            do {
+                val now = System.currentTimeMillis()
+                emit(Unit)
+                if (!rules.usesTime) break
+                delay(60_000 - Math.floorMod(now, 60_000L))
+            } while (true)
+        },
+    ) { songs, genres, _ ->
+        rules.evaluate(songs, genres.groupBy(SongGenre::trackId, SongGenre::name), System.currentTimeMillis())
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    suspend fun saveSmartPlaylist(existingId: UUID?, name: String, rules: SmartPlaylistRules): UUID =
+        database.withTransaction {
+            require(name.isNotBlank() && rules.isValid)
+            val id = existingId ?: UUID.randomUUID()
+            if (existingId != null) require(dao.getPlaylist(existingId)?.smartRules != null)
+            dao.savePlaylist(Playlist(id, name.trim(), rules))
+            id
+        }
+
+    suspend fun playlistContentsForExport(id: UUID): PlaylistContents = database.withTransaction {
+        val playlist = checkNotNull(dao.getPlaylist(id))
+        val rules = playlist.smartRules ?: return@withTransaction PlaylistContents(
+            playlist,
+            dao.getPlaylistEntries(id).map(PlaylistEntry::trackId),
+        )
+        val genres = if (rules.usesGenres) dao.getSongGenres() else emptyList()
+        val tracks = rules.evaluate(
+            dao.getSongs(),
+            genres.groupBy(SongGenre::trackId, SongGenre::name),
+            System.currentTimeMillis(),
+        )
+        PlaylistContents(playlist, tracks.map(Song::id))
+    }
+
     suspend fun resolveTrackId(id: UUID): UUID = dao.getTrackRedirect(id) ?: id
 
     suspend fun getPreviousTrackIds(id: UUID): List<UUID> = dao.getPreviousTrackIds(id)
@@ -41,6 +87,7 @@ internal class MusicLibraryRepository(
     suspend fun deletePlaylist(id: UUID) = dao.deletePlaylist(id)
 
     suspend fun addToPlaylist(playlistId: UUID, trackIds: List<UUID>) = database.withTransaction {
+        require(checkNotNull(dao.getPlaylist(playlistId)).smartRules == null)
         var position = dao.nextPlaylistPosition(playlistId)
         for (id in trackIds) {
             dao.addPlaylistEntry(PlaylistEntry(playlistId, resolveTrackId(id), position++))
@@ -85,6 +132,7 @@ internal class MusicLibraryRepository(
         link: PlaylistSyncLink,
         previous: PlaylistSyncLink?,
     ): Boolean = database.withTransaction {
+        require(incoming.playlist.smartRules == null)
         if (expected != null) {
             val id = expected.playlist.id
             val current = dao.getPlaylist(id) ?: return@withTransaction false
@@ -112,6 +160,7 @@ internal class MusicLibraryRepository(
     }
 
     suspend fun createPlaylist(playlist: Playlist, trackIds: List<UUID>) = database.withTransaction {
+        require(playlist.smartRules == null)
         dao.savePlaylist(playlist)
         insertPlaylistTracks(playlist.id, trackIds)
     }

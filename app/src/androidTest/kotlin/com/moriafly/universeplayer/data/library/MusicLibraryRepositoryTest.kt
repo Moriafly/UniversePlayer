@@ -20,6 +20,9 @@ import com.moriafly.universeplayer.data.metadata.TagState
 import com.moriafly.universeplayer.data.metadata.TrackTags
 import java.util.UUID
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -248,6 +251,97 @@ class MusicLibraryRepositoryTest {
         assertTrue(library.getPlaylistsWithEntries().isEmpty())
         assertEquals(listOf(moved), library.getPlaylistSyncLinks(link.folderUri))
         assertEquals(setOf(first, second), library.observeSongs().first().map { it.id }.toSet())
+    }
+
+    @Test
+    fun smartPlaylistUpdatesFromFavoritesAndGenreEditsWithoutManualEntries() = runBlocking {
+        val genre = GenreMetadata("Jazz", GenreDetails.Unknown)
+        val first = metadata("night.flac").copy(genres = listOf(genre))
+        val jazz = library.indexTrack(first)
+        val other = library.indexTrack(metadata("day.flac"))
+        val manual = Playlist(UUID.randomUUID(), "Manual")
+        library.createPlaylist(manual, listOf(other, jazz))
+        val rules = SmartPlaylistRules(
+            listOf(
+                SmartPlaylistRule(SmartRuleField.FAVORITE),
+                SmartPlaylistRule(SmartRuleField.GENRE, SmartRuleOperator.IS, "jazz"),
+            ),
+        )
+        val smart = library.saveSmartPlaylist(null, "Evening jazz", rules)
+        assertEquals(rules, library.observePlaylists().first().single { it.id == smart }.smartRules)
+        assertEquals(listOf(manual.id), library.getPlaylistsWithEntries().map { it.playlist.id })
+        assertTrue(library.getPlaylistEntries(smart).isEmpty())
+
+        val snapshots = Channel<List<UUID>>(Channel.UNLIMITED)
+        val watcher = launch {
+            library.observeSmartPlaylist(rules).collect { songs -> snapshots.send(songs.map(Song::id)) }
+        }
+        try {
+            assertTrue(withTimeout(5_000) { snapshots.receive() }.isEmpty())
+            library.toggleFavorite(jazz)
+            assertEquals(listOf(jazz), withTimeout(5_000) { snapshots.receive() })
+            assertEquals(listOf(jazz), library.playlistContentsForExport(smart).trackIds)
+            library.indexTrack(first.copy(genres = emptyList()))
+            assertTrue(withTimeout(5_000) { snapshots.receive() }.isEmpty())
+            assertEquals(listOf(other, jazz), library.playlistContentsForExport(manual.id).trackIds)
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    @Test
+    fun smartPlaylistCombinesListeningRulesSortsAndLimitsTheExport() = runBlocking {
+        val quiet = library.indexTrack(metadata("quiet.flac").copy(durationMillis = 20_000))
+        val long = library.indexTrack(metadata("long.flac").copy(durationMillis = 90_000))
+        val favorite = library.indexTrack(metadata("favorite.flac").copy(durationMillis = 30_000))
+        library.recordPlay(quiet)
+        library.recordPlay(quiet)
+        repeat(3) { library.recordPlay(long) }
+        library.toggleFavorite(favorite)
+
+        val rules = SmartPlaylistRules(
+            listOf(
+                SmartPlaylistRule(SmartRuleField.FAVORITE),
+                SmartPlaylistRule(SmartRuleField.PLAY_COUNT, value = "2"),
+            ),
+            matchAny = true,
+            order = SmartPlaylistOrder.PLAY_COUNT,
+            descending = true,
+            minutesLimit = 1,
+        )
+        val id = library.saveSmartPlaylist(null, "Short listens", rules)
+        assertEquals(listOf(quiet, favorite), library.playlistContentsForExport(id).trackIds)
+        val updated = rules.copy(trackLimit = 1)
+        assertEquals(id, library.saveSmartPlaylist(id, "One track", updated))
+        assertEquals(Playlist(id, "One track", updated), library.observePlaylists().first().single())
+        assertEquals(listOf(quiet), library.playlistContentsForExport(id).trackIds)
+        try {
+            library.addToPlaylist(id, listOf(long))
+            fail("A rule-based playlist must reject manual entries")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(library.getPlaylistEntries(id).isEmpty())
+        }
+    }
+
+    @Test
+    fun smartPlaylistDateRulesIncludeTheCutoffAndTreatUnplayedTracksSeparately() = runBlocking {
+        val first = library.indexTrack(metadata("cutoff.flac"))
+        val second = library.indexTrack(metadata("old.flac"))
+        val third = library.indexTrack(metadata("unplayed.flac"))
+        val day = 86_400_000L
+        val now = day * 40
+        val songs = library.observeSongs().first().map { song ->
+            song.copy(lastPlayedAtEpochMillis = when (song.id) {
+                first -> now - day
+                second -> now - day - 1
+                else -> 0
+            })
+        }
+        val rule = SmartPlaylistRule(SmartRuleField.LAST_PLAYED, value = "1")
+        val recent = SmartPlaylistRules(listOf(rule))
+        assertEquals(listOf(first), recent.evaluate(songs, emptyMap(), now).map(Song::id))
+        val old = recent.copy(rules = listOf(rule.copy(operator = SmartRuleOperator.NOT_IN_LAST_DAYS)))
+        assertEquals(setOf(second, third), old.evaluate(songs, emptyMap(), now).map(Song::id).toSet())
     }
 
     @Test
