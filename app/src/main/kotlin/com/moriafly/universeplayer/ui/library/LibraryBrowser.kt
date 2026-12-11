@@ -50,7 +50,6 @@ import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.library.Song
 import com.moriafly.universeplayer.data.settings.SongSort
-import com.moriafly.universeplayer.ui.component.AppSymbol
 import com.moriafly.universeplayer.ui.component.Cover
 import com.moriafly.universeplayer.ui.component.MenuAction
 import com.moriafly.universeplayer.ui.component.OptionsMenu
@@ -64,7 +63,6 @@ import com.moriafly.universeplayer.ui.main.PlayerViewModel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.glass.GlassSurface
-import io.github.neoruaa.glasmio.icons.GlasmioIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -87,17 +85,17 @@ internal class LibraryActions(
     val editTags: (Song) -> Unit,
 )
 
-private enum class Category(val key: String, val title: Int, val icon: Int) {
-    SONGS("songs", R.string.songs, R.drawable.ic_song),
-    ALBUMS("albums", R.string.albums, R.drawable.ic_disc),
-    ARTISTS("artists", R.string.artists, R.drawable.ic_person),
-    PLAYLISTS("playlists", R.string.playlists, R.drawable.ic_queue),
-    FAVORITES("favorites", R.string.favorites, R.drawable.ic_heart),
-    HISTORY("history", R.string.history, R.drawable.ic_clock),
-    LISTENING("listening", R.string.listening_stats, R.drawable.ic_clock),
-    MOST_PLAYED("most-played", R.string.most_played, R.drawable.ic_song),
-    GENRES("genres", R.string.genres, R.drawable.ic_library),
-    FOLDERS("folders", R.string.folders, R.drawable.ic_folder),
+private enum class Category(val key: String, val title: Int, val symbol: String) {
+    SONGS("songs", R.string.songs, "music.note"),
+    ALBUMS("albums", R.string.albums, "music.note"),
+    ARTISTS("artists", R.string.artists, "person.fill"),
+    PLAYLISTS("playlists", R.string.playlists, "music.note.list"),
+    FAVORITES("favorites", R.string.favorites, "heart"),
+    HISTORY("history", R.string.history, "clock"),
+    LISTENING("listening", R.string.listening_stats, "clock"),
+    MOST_PLAYED("most-played", R.string.most_played, "music.note"),
+    GENRES("genres", R.string.genres, "square.stack.fill"),
+    FOLDERS("folders", R.string.folders, "folder"),
 }
 
 private data class CollectionLink(
@@ -271,7 +269,11 @@ internal fun LibraryBrowser(
                             }
                         }
                         items(Category.entries, key = { it.key }) { section ->
-                            CollectionRow(stringResource(section.title), section.icon, null) { onCollection(section.key) }
+                            GlasmioListRow(
+                                title = stringResource(section.title),
+                                systemName = section.symbol,
+                                onClick = { onCollection(section.key) },
+                            )
                         }
                         if (songs.isNotEmpty()) {
                             val recent = songs.sortedByDescending(Song::addedAtEpochMillis).take(10)
@@ -281,7 +283,7 @@ internal fun LibraryBrowser(
                     links != null -> {
                         if (links.isEmpty()) item { EmptyCollection() }
                         items(links, key = { it.id }) { link ->
-                            CollectionRow(link.title, category.icon, link.cover, smart = link.smart) {
+                            CollectionRow(link.title, category.symbol, link.cover, smart = link.smart) {
                                 onCollection("${category.key}:${link.id}")
                             }
                         }
@@ -410,20 +412,20 @@ internal fun PageTitle(title: String, onBack: (() -> Unit)? = null, action: @Com
 }
 
 @Composable
-private fun CollectionRow(title: String, icon: Int, cover: Song?, smart: Boolean = false, onOpen: () -> Unit) {
+private fun CollectionRow(title: String, symbol: String, cover: Song?, smart: Boolean = false, onOpen: () -> Unit) {
+    val artwork: (@Composable () -> Unit)? = if (cover != null && !smart) {
+        { Cover(cover, Modifier.size(44.dp), pixels = 144, radius = 8.dp) }
+    } else null
     GlasmioListRow(
         title = title,
         subtitle = if (smart) stringResource(R.string.smart_playlist) else null,
-        onClick = onOpen,
-        leading = {
-            if (smart) {
-                GlasmioIcon("wand.and.stars", null, tint = GlasmioTheme.colors.accent)
-            } else if (cover != null) {
-                Cover(cover, Modifier.size(44.dp), pixels = 144, radius = 8.dp)
-            } else {
-                AppSymbol(icon, null, tint = GlasmioTheme.colors.accent)
-            }
+        systemName = when {
+            smart -> "wand.and.stars"
+            artwork != null -> null
+            else -> symbol
         },
+        leading = artwork,
+        onClick = onOpen,
     )
 }
 
@@ -523,7 +525,7 @@ internal fun SearchLibrary(
             )
         }
         items(matchingLists, key = { it.id }) { list ->
-            CollectionRow(list.name, R.drawable.ic_queue, null, smart = list.smartRules != null) { onCollection("playlists:${list.id}") }
+            CollectionRow(list.name, "music.note.list", null, smart = list.smartRules != null) { onCollection("playlists:${list.id}") }
         }
         songItems(matches, currentId, actions)
         if (search.isNotBlank() && matches.isEmpty() && matchingLists.isEmpty()) {
