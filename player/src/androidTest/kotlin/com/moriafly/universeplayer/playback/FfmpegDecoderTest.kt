@@ -102,6 +102,19 @@ class FfmpegDecoderTest {
         assertEquals(0.5, levels.amplitude(ReplayGainMode.ALBUM), 0.00001)
         val trackOnly = ReplayGainLevels.read(tags::get, noNativeGain)
         assertEquals(trackOnly.amplitude(ReplayGainMode.TRACK), trackOnly.amplitude(ReplayGainMode.ALBUM), 0.0)
+        val measured = MeasuredReplayGain(
+            track = ReplayGainAdjustment(-20.0),
+            album = ReplayGainAdjustment(8.0, 0.8),
+        )
+        assertEquals(
+            trackOnly.amplitude(ReplayGainMode.TRACK),
+            trackOnly.amplitude(ReplayGainSettings(ReplayGainMode.TRACK), measured),
+            0.0,
+        )
+        val protection = ReplayGainSettings(mode = ReplayGainMode.ALBUM, preampDb = 2)
+        assertEquals(1.25, trackOnly.amplitude(protection, measured), 0.00001)
+        assertEquals(3.162278, trackOnly.amplitude(protection.copy(preventClipping = false), measured), 0.00001)
+        assertEquals(1.0, trackOnly.amplitude(protection.copy(mode = ReplayGainMode.OFF), measured), 0.0)
     }
 
     @Test

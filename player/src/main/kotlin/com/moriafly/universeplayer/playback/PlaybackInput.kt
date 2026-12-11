@@ -26,13 +26,16 @@ internal class PlaybackInput(
     resolver: ContentResolver,
     val uri: Uri,
     startPositionMillis: Long,
+    endPositionMillis: Long?,
     passthroughDsd: Boolean,
     private val cancellation: DecoderCancellation,
     outputFormat: DecodedFormat.Pcm?,
     introMillis: Long,
     transitionTail: TransitionTail?,
+    @Volatile var measuredReplayGain: MeasuredReplayGain?,
     onClosed: () -> Unit,
 ) {
+    val isBounded = endPositionMillis != null
     private val freeBuffers = Channel<ByteBuffer>(3)
     val samples = Channel<ByteBuffer>(2)
     private val prepared = CompletableDeferred<PreparedAudio>()
@@ -40,6 +43,16 @@ internal class PlaybackInput(
     @Volatile
     var header: PreparedAudio? = null
         private set
+
+    fun gainAmplitude(settings: ReplayGainSettings): Double {
+        val audio = header
+        // A measured CUE segment has its own track gain, while the embedded tag describes the whole file.
+        return if (audio?.format is DecodedFormat.Pcm) {
+            audio.gain.amplitude(settings, measuredReplayGain, preferMeasuredTrack = isBounded)
+        } else {
+            1.0
+        }
+    }
 
     @Volatile
     var intro: PreparedIntro? = null
@@ -56,8 +69,11 @@ internal class PlaybackInput(
                 pcmOutput = outputFormat,
             ).use { decoder ->
                 val format = decoder.format
+                val end = endPositionMillis?.let { requested ->
+                    if (decoder.durationMillis > 0) minOf(decoder.durationMillis, requested) else requested
+                } ?: decoder.durationMillis
                 val head = if (introMillis > 0 && format is DecodedFormat.Pcm && !format.fromDsd) {
-                    val available = (decoder.durationMillis - startPositionMillis).takeIf { it > 0 }
+                    val available = (end - startPositionMillis).takeIf { it > 0 }
                     val length = if (available == null) introMillis else minOf(introMillis, available / 2)
                     readPcm(decoder, format, length)
                 } else {
@@ -93,15 +109,32 @@ internal class PlaybackInput(
                 }
                 intro = if (head != null && format is DecodedFormat.Pcm) TempoMatching.prepare(head, format, cue) else null
                 val gain = if (format is DecodedFormat.Pcm) decoder.replayGain() else ReplayGainLevels()
-                val audio = PreparedAudio(format, decoder.durationMillis, gain)
+                val audio = PreparedAudio(format, end, gain)
                 header = audio
                 prepared.complete(audio)
                 repeat(3) {
                     freeBuffers.trySend(ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder()))
                 }
-                while (true) {
+                val frameRate = when (format) {
+                    is DecodedFormat.Pcm -> format.sampleRateHz
+                    is DecodedFormat.Dsd -> format.dsdBitRate / Byte.SIZE_BITS
+                }
+                val frameBytes = when (format) {
+                    is DecodedFormat.Pcm -> format.channels * Float.SIZE_BYTES
+                    is DecodedFormat.Dsd -> format.channels
+                }
+                var remainingFrames = endPositionMillis?.let {
+                    val introFrames = (head?.remaining() ?: 0) / frameBytes
+                    (end * frameRate / 1_000 - startPositionMillis * frameRate / 1_000 - introFrames).coerceAtLeast(0)
+                }
+                while (remainingFrames != 0L) {
                     val buffer = freeBuffers.receive()
                     if (decoder.read(buffer) == 0) break
+                    if (remainingFrames != null) {
+                        val frames = minOf(remainingFrames, (buffer.remaining() / frameBytes).toLong()).toInt()
+                        buffer.limit(frames * frameBytes)
+                        remainingFrames -= frames
+                    }
                     samples.send(buffer)
                 }
             }

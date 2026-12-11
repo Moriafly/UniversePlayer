@@ -24,9 +24,80 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class AudioPlayerTest {
+    @Test
+    fun adjacentRangesTransitionOnTheSameOutputAndStopAtTheSecondBoundary() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("adjacent-tracks", ".wav", context.cacheDir)
+        file.writeBytes(pcmWav(ByteArray(4 * 48_000 * 4)))
+        val uri = Uri.fromFile(file)
+        val transitions = Channel<TrackTransition>(1)
+        val next = TrackTransition(2, uri, overlapMillis = 0, range = PlaybackRange(1_500, 2_400))
+        val player = withContext(Dispatchers.Main) {
+            AudioPlayer(context) { transitions.trySend(it).isSuccess }.apply {
+                setUsesAudioFocus(false)
+                setUpcomingTransition(next)
+                load(uri, range = PlaybackRange(500, 1_500))
+                play()
+            }
+        }
+        try {
+            assertEquals(next, withTimeout(3_000) { transitions.receive() })
+            val end = withTimeout(4_000) { player.state.first { it.phase == PlaybackPhase.ENDED } }
+            assertEquals(2_400L, end.durationMillis)
+            assertEquals(2_400L, end.positionMillis)
+            assertTrue(end.renderedAudioMillis in 1_875..1_925)
+            withContext(Dispatchers.Main) {
+                player.seekTo(700)
+                assertEquals(1_500L, player.state.value.positionMillis)
+            }
+        } finally {
+            withContext(Dispatchers.Main) { player.close() }
+            file.delete()
+        }
+    }
+
+    @Test
+    fun boundedPlaybackStopsAtTheSegmentEndAndRestartsFromItsStart() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("bounded-track", ".wav", context.cacheDir)
+        file.writeBytes(pcmWav(ByteArray(4 * 48_000 * 4)))
+        val player = withContext(Dispatchers.Main) {
+            AudioPlayer(context).apply {
+                setUsesAudioFocus(false)
+                load(Uri.fromFile(file), range = PlaybackRange(1_200, 1_700))
+                assertEquals(1_200L, state.value.positionMillis)
+                seekTo(0)
+                assertEquals(1_200L, state.value.positionMillis)
+                seekTo(3_000)
+                assertEquals(1_699L, state.value.positionMillis)
+                seekTo(1_200)
+                play()
+            }
+        }
+        try {
+            val firstEnd = withTimeout(3_000) { player.state.first { it.phase == PlaybackPhase.ENDED } }
+            assertEquals(1_700L, firstEnd.positionMillis)
+            assertEquals(1_700L, firstEnd.durationMillis)
+            assertTrue(firstEnd.renderedAudioMillis in 480..520)
+            withContext(Dispatchers.Main) {
+                player.play()
+                assertEquals(1_200L, player.state.value.positionMillis)
+            }
+            val replayEnd = withTimeout(3_000) { player.state.first { it.phase == PlaybackPhase.ENDED } }
+            assertEquals(1_700L, replayEnd.positionMillis)
+            assertTrue(replayEnd.renderedAudioMillis - firstEnd.renderedAudioMillis in 480..520)
+        } finally {
+            withContext(Dispatchers.Main) { player.close() }
+            file.delete()
+        }
+    }
+
     @Test
     fun crossfadeMixesBothStreamsAcrossBufferBoundaries() {
         fun pcm(vararg values: Float): ByteBuffer = ByteBuffer.allocateDirect(values.size * Float.SIZE_BYTES)

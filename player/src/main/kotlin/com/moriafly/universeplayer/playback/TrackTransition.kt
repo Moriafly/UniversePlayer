@@ -13,10 +13,13 @@ data class TrackTransition(
     val uri: Uri,
     val overlapMillis: Long,
     val adaptive: Boolean = false,
+    val range: PlaybackRange? = null,
+    val measuredReplayGain: MeasuredReplayGain? = null,
 ) {
     init {
         require(overlapMillis == 0L || overlapMillis in 1_000..12_000)
         require(!adaptive || overlapMillis > 0)
+        require(range == null || overlapMillis == 0L)
     }
 }
 
@@ -112,11 +115,11 @@ internal class PcmTransitions(
     suspend fun process(
         buffer: ByteBuffer,
         target: TrackTransition?,
-        mode: ReplayGainMode,
+        settings: ReplayGainSettings,
     ): Double {
         mixedBuffer = false
         val source = checkNotNull(input.header)
-        val currentGain = source.gain.amplitude(mode)
+        val currentGain = input.gainAmplitude(settings)
         val framesInBlock = buffer.remaining() / bytesPerFrame
         var fadeOffset = 0
         var fade = activeFade
@@ -128,7 +131,7 @@ internal class PcmTransitions(
             if (failedTarget != target) {
                 failedTarget = null
             }
-            if (target != null && failedTarget == null) {
+            if (target != null && failedTarget == null && (!input.isBounded || target.overlapMillis == 0L)) {
                 val endFrame = framesAt(source.durationMillis)
                 val remaining = outputFramesUntil(endFrame)
                 val maxLength = minOf(framesAt(target.overlapMillis), endFrame / 2)
@@ -189,15 +192,15 @@ internal class PcmTransitions(
             totalFrames += framesInBlock
             return currentGain
         }
-        mix(buffer, fadeOffset, fade, currentGain, mode)
+        mix(buffer, fadeOffset, fade, currentGain, settings)
         mixedBuffer = true
         return 1.0
     }
 
-    fun continueAfterEof(mode: ReplayGainMode): ByteBuffer? {
+    fun continueAfterEof(settings: ReplayGainSettings): ByteBuffer? {
         val fade = activeFade ?: return null
         val silence = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
-        mix(silence, 0, fade, 1.0, mode)
+        mix(silence, 0, fade, 1.0, settings)
         return silence
     }
 
@@ -208,8 +211,9 @@ internal class PcmTransitions(
         }
         val upcoming = next.audio.header ?: return false
         val intro = next.audio.intro ?: return false
+        val start = target.range?.startMillis ?: 0L
         if (upcoming.format != format || !intro.samples.hasRemaining() ||
-            !onStart(next.target, next.audio, upcoming.durationMillis, 0, null)
+            !onStart(next.target, next.audio, upcoming.durationMillis, start, null)
         ) {
             return false
         }
@@ -219,7 +223,7 @@ internal class PcmTransitions(
         next.audio.releaseIntro()
         pendingIntro = intro.samples
         trackOrigin = totalFrames
-        trackStartFrame = 0
+        trackStartFrame = framesAt(start)
         tempo = null
         mix = null
         return true
@@ -243,9 +247,9 @@ internal class PcmTransitions(
         fadeOffset: Int,
         fade: ActiveFade,
         currentGain: Double,
-        mode: ReplayGainMode,
+        settings: ReplayGainSettings,
     ) {
-        val incomingGain = checkNotNull(fade.audio.header).gain.amplitude(mode)
+        val incomingGain = fade.audio.gainAmplitude(settings)
         fade.crossfade.mix(buffer, fadeOffset, currentGain, incomingGain)
         totalFrames += buffer.remaining() / bytesPerFrame
         if (fade.crossfade.finished) {

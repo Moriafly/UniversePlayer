@@ -63,11 +63,13 @@ class AudioPlayer(
     )
     val state = mutableState.asStateFlow()
     @Volatile private var equalizerProfile = EqualizerProfile()
-    @Volatile private var replayGainMode = ReplayGainMode.OFF
+    @Volatile private var replayGainSettings = ReplayGainSettings()
     @Volatile private var requestedRate = PlaybackRate()
     @Volatile private var upcomingTransition: TrackTransition? = null
 
     private var source: Uri? = null
+    private var sourceRange: PlaybackRange? = null
+    private var sourceReplayGain: MeasuredReplayGain? = null
     private var session: Session? = null
     private var playbackJob: Job? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -107,15 +109,23 @@ class AudioPlayer(
         }
     }
 
-    fun load(uri: Uri, positionMillis: Long = 0, durationMillis: Long = 0) {
+    fun load(
+        uri: Uri,
+        positionMillis: Long = 0,
+        durationMillis: Long = 0,
+        range: PlaybackRange? = null,
+        measuredReplayGain: MeasuredReplayGain? = null,
+    ) {
         check(!closed)
         cancelSession()
         source = uri
+        sourceRange = range
+        sourceReplayGain = measuredReplayGain
         mutableState.value = PlaybackState(
             phase = PlaybackPhase.READY,
             dsdOutput = state.value.dsdOutput,
-            positionMillis = positionMillis,
-            durationMillis = durationMillis,
+            positionMillis = range?.clamp(positionMillis) ?: positionMillis,
+            durationMillis = range?.endMillis ?: durationMillis,
             renderedAudioMillis = state.value.renderedAudioMillis,
         )
     }
@@ -125,6 +135,8 @@ class AudioPlayer(
         cancelSession()
         upcomingTransition = null
         source = null
+        sourceRange = null
+        sourceReplayGain = null
         mutableState.value = PlaybackState(
             PlaybackPhase.EMPTY,
             state.value.dsdOutput,
@@ -136,7 +148,7 @@ class AudioPlayer(
         val uri = source ?: return
         val current = state.value
         val limit = (current.durationMillis - 1).takeIf { it >= 0 } ?: Long.MAX_VALUE
-        load(uri, positionMillis.coerceIn(0, limit), current.durationMillis)
+        load(uri, positionMillis.coerceIn(0, limit), current.durationMillis, sourceRange, sourceReplayGain)
         if (current.phase == PlaybackPhase.PLAYING || current.phase == PlaybackPhase.PREPARING) {
             play()
         }
@@ -155,7 +167,10 @@ class AudioPlayer(
         val next = Session(
             uri = uri,
             dsdOutput = mutableState.value.dsdOutput,
-            startPositionMillis = if (state.value.phase == PlaybackPhase.ENDED) 0 else state.value.positionMillis,
+            startPositionMillis = if (state.value.phase == PlaybackPhase.ENDED) sourceRange?.startMillis ?: 0
+            else state.value.positionMillis,
+            endPositionMillis = sourceRange?.endMillis,
+            measuredReplayGain = sourceReplayGain,
         )
         session = next
         mutableState.value = state.value.copy(
@@ -223,7 +238,19 @@ class AudioPlayer(
     }
 
     fun setReplayGainMode(mode: ReplayGainMode) {
-        replayGainMode = mode
+        setReplayGain(ReplayGainSettings(mode))
+    }
+
+    fun setReplayGain(settings: ReplayGainSettings) {
+        replayGainSettings = settings
+    }
+
+    fun setMeasuredReplayGain(measured: MeasuredReplayGain?) {
+        sourceReplayGain = measured
+        session?.let {
+            it.measuredReplayGain = measured
+            it.currentInput?.measuredReplayGain = measured
+        }
     }
 
     fun setPlaybackRate(rate: PlaybackRate) {
@@ -332,7 +359,14 @@ class AudioPlayer(
     private suspend fun playSession(active: Session): PlaybackFormat = coroutineScope {
         try {
             val initial = playbackStep(PlaybackFailure.SOURCE) {
-                openInput(this, active, active.uri, active.startPositionMillis)
+                openInput(
+                    this,
+                    active,
+                    active.uri,
+                    active.startPositionMillis,
+                    active.endPositionMillis,
+                    measuredReplayGain = active.measuredReplayGain,
+                )
             }
             active.currentInput = initial
             val source = playbackStep(PlaybackFailure.SOURCE) { initial.awaitHeader() }
@@ -363,7 +397,8 @@ class AudioPlayer(
                             scope = active.prefetchScope,
                             session = active,
                             uri = request.uri,
-                            positionMillis = 0,
+                            positionMillis = request.range?.startMillis ?: 0L,
+                            endPositionMillis = request.range?.endMillis,
                             pcmOutput = decodedFormat.takeUnless { gapless },
                             introMillis = when {
                                 gapless -> 250
@@ -371,6 +406,7 @@ class AudioPlayer(
                                 else -> request.overlapMillis
                             },
                             transitionTail = tail,
+                            measuredReplayGain = request.measuredReplayGain,
                         )
                     },
                     onStart = { request, input, duration, position, mix ->
@@ -413,9 +449,11 @@ class AudioPlayer(
         session: Session,
         uri: Uri,
         positionMillis: Long,
+        endPositionMillis: Long? = null,
         pcmOutput: DecodedFormat.Pcm? = null,
         introMillis: Long = 0,
         transitionTail: TransitionTail? = null,
+        measuredReplayGain: MeasuredReplayGain?,
     ): PlaybackInput {
         val cancellation = session.newInput()
         return PlaybackInput(
@@ -423,11 +461,13 @@ class AudioPlayer(
             resolver = context.contentResolver,
             uri = uri,
             startPositionMillis = positionMillis,
+            endPositionMillis = endPositionMillis,
             passthroughDsd = session.dsdOutput != DsdOutput.D2P,
             cancellation = cancellation,
             outputFormat = pcmOutput,
             introMillis = introMillis,
             transitionTail = transitionTail,
+            measuredReplayGain = measuredReplayGain,
             onClosed = { session.closeInput(cancellation) },
         )
     }
@@ -448,6 +488,8 @@ class AudioPlayer(
                 upcomingTransition = null
             }
             source = target.uri
+            sourceRange = target.range
+            sourceReplayGain = target.measuredReplayGain
             active.currentInput = input
             mutableState.value = state.value.copy(
                 positionMillis = positionMillis,
@@ -493,7 +535,6 @@ class AudioPlayer(
                 outputFailure = failure,
                 initial = initial,
                 transitions = transitions,
-                levels = source.gain,
             )
             return output.format
         } finally {
@@ -513,9 +554,9 @@ class AudioPlayer(
         outputFailure: PlaybackFailure,
         initial: PlaybackInput,
         transitions: PcmTransitions?,
-        levels: ReplayGainLevels,
     ) {
-        val equalizer = (output.format as? PlaybackFormat.Pcm)?.let(::PcmEqualizer)
+        val pcmFormat = output.format as? PlaybackFormat.Pcm
+        val equalizer = pcmFormat?.let(::PcmEqualizer)
         val pcmOutput = output as? PcmOutput
         var buffer: ByteBuffer? = null
         var bufferInput: PlaybackInput? = null
@@ -532,8 +573,8 @@ class AudioPlayer(
             return renderedMillis.toLong()
         }
         suspend fun stage(data: ByteBuffer, owner: PlaybackInput?) {
-            val amplitude = transitions?.process(data, upcomingTransition, replayGainMode)
-                ?: levels.amplitude(replayGainMode)
+            val settings = replayGainSettings
+            val amplitude = transitions?.process(data, upcomingTransition, settings) ?: initial.gainAmplitude(settings)
             equalizer?.apply(data, equalizerProfile, amplitude, forceClamp = transitions?.mixedBuffer == true)
             buffer = data
             bufferInput = owner
@@ -609,9 +650,9 @@ class AudioPlayer(
             }
             when {
                 pending != null -> {
-                    if (playbackStep(outputFailure) { output.write(pending) } == 0) {
-                        delay(5)
-                    }
+                    val start = pending.position()
+                    val written = playbackStep(outputFailure) { output.write(pending) }
+                    if (written == 0) delay(5)
                     if (!pending.hasRemaining()) {
                         bufferInput?.recycle(pending)
                         buffer = null
@@ -623,7 +664,9 @@ class AudioPlayer(
                         val rendered = sampleOutput()
                         withContext(Dispatchers.Main.immediate) {
                             if (session === active) {
-                                mutableState.value = state.value.copy(renderedAudioMillis = rendered)
+                                mutableState.value = state.value.copy(
+                                    renderedAudioMillis = rendered,
+                                )
                             }
                         }
                         return
@@ -644,7 +687,7 @@ class AudioPlayer(
                             if (samples != null) {
                                 stage(samples, input)
                             } else {
-                                val tail = transitions?.continueAfterEof(replayGainMode)
+                                val tail = transitions?.continueAfterEof(replayGainSettings)
                                 if (tail != null) {
                                     equalizer?.apply(tail, equalizerProfile, 1.0, forceClamp = true)
                                     buffer = tail
@@ -757,6 +800,8 @@ class AudioPlayer(
         val uri: Uri,
         val dsdOutput: DsdOutput,
         val startPositionMillis: Long,
+        val endPositionMillis: Long?,
+        var measuredReplayGain: MeasuredReplayGain?,
     ) {
         private val inputs = mutableSetOf<DecoderCancellation>()
         private var cancelled = false

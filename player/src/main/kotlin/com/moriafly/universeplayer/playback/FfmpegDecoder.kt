@@ -179,3 +179,13 @@ suspend fun inspectAudioFile(resolver: ContentResolver, uri: Uri, tagNames: Set<
             }
         }
     }
+
+suspend fun readEmbeddedReplayGain(resolver: ContentResolver, uri: Uri): EmbeddedReplayGain =
+    withContext(Dispatchers.IO) {
+        DecoderCancellation().use { cancellation ->
+            FfmpegDecoder.open(resolver, uri, passthroughDsd = true, cancellation).use { decoder ->
+                val levels = decoder.replayGain()
+                EmbeddedReplayGain(track = levels.track, album = levels.album)
+            }
+        }
+    }
