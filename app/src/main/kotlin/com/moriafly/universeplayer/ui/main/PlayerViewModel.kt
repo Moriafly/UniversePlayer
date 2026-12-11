@@ -39,6 +39,8 @@ import com.moriafly.universeplayer.data.lyrics.putLyricsDisplayPreferences
 import com.moriafly.universeplayer.data.lyrics.readLyricsDisplayPreferences
 import com.moriafly.universeplayer.data.playback.PLAYBACK_PITCH_KEY
 import com.moriafly.universeplayer.data.playback.PLAYBACK_SPEED_KEY
+import com.moriafly.universeplayer.data.playback.LibraryAudioPreloader
+import com.moriafly.universeplayer.data.settings.AudioPreloadKey
 import com.moriafly.universeplayer.data.playback.RecentAudioRepository
 import com.moriafly.universeplayer.data.playback.putPlaybackPreferences
 import com.moriafly.universeplayer.data.playback.readPlaybackPreferences
@@ -88,6 +90,12 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
     val libraryRestarts = restartLibrary.receiveAsFlow()
     private val listeningHistory = PlayerDatabase.getInstance(application).listeningHistoryDao()
     private val importer = LocalMusicImport(application, library)
+    private val audioPreloader = LibraryAudioPreloader(
+        context = application,
+        library = library,
+        scope = viewModelScope,
+    )
+    val audioPreload = audioPreloader.state
     private val playlistFiles = LocalPlaylistFiles(application, library, importer)
     private val playlistFolderSync = PlaylistFolderSync(application, library, playlistFiles)
     private val tagWriter = TrackTagEditor(application)
@@ -131,6 +139,7 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
                 ?: WaveformHeight.TALL,
             spectrumStyle = SpectrumStyle.entries.firstOrNull { it.name == settings.getString(SpectrumStyleKey, null) }
                 ?: SpectrumStyle.OFF,
+            audioPreloadAfterScan = settings.getBoolean(AudioPreloadKey, false),
             spectrumColor = SpectrumColor.entries.firstOrNull { it.name == settings.getString(SpectrumColorKey, null) }
                 ?: SpectrumColor.WHITE,
         ),
@@ -187,6 +196,10 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
     }
 
     fun keepAccess(uri: Uri): Boolean = runCatching { importer.keepReadAccess(uri) }.isSuccess
+
+    fun startAudioPreload() = audioPreloader.start()
+
+    fun cancelAudioPreload() = audioPreloader.cancel()
 
     fun importFiles(uris: List<Uri>) = import {
         val accessible = uris.filter(::keepAccess)
@@ -367,6 +380,9 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
         viewModelScope.launch {
             try {
                 val result = action()
+                if (!isPlaylistImport && result.imported > 0 && preferences.value.audioPreloadAfterScan) {
+                    audioPreloader.start()
+                }
                 val event = if (isPlaylistImport) LibraryEvent.PlaylistImported(result.imported, result.failed)
                 else LibraryEvent.Imported(result.imported, result.failed)
                 events.send(event)
@@ -541,6 +557,7 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
             .putBoolean(WaveformProgressKey, value.waveformProgress)
             .putString(WaveformHeightKey, value.waveformHeight.name)
             .putString(SpectrumStyleKey, value.spectrumStyle.name)
+            .putBoolean(AudioPreloadKey, value.audioPreloadAfterScan)
             .putString(SpectrumColorKey, value.spectrumColor.name)
             .putString("sort", value.sort.name)
             .putBoolean("descending", value.descending)

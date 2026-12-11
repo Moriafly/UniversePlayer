@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moriafly.universeplayer.R
 import com.moriafly.universeplayer.data.library.PlaylistSyncIssue
 import com.moriafly.universeplayer.data.lyrics.DEFAULT_LYRIC_SIZE
+import com.moriafly.universeplayer.data.playback.AudioPreloadState
 import com.moriafly.universeplayer.data.playback.TransitionStyle
 import com.moriafly.universeplayer.data.settings.LibraryPreferences
 import com.moriafly.universeplayer.data.settings.PlayerBackgroundMode
@@ -88,6 +89,7 @@ internal fun SettingsScreen(
             }
         }
         item { PlaylistFolderSettings(viewModel) }
+        item { AudioPreloadSettings(preferences, viewModel) }
         item { BackupSettings(viewModel) }
         item {
             SettingsGroup(R.string.theme) {
@@ -348,6 +350,49 @@ internal fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AudioPreloadSettings(preferences: LibraryPreferences, viewModel: PlayerViewModel) {
+    val state by viewModel.audioPreload.collectAsStateWithLifecycle()
+    val current = state
+    val progress = when (current) {
+        is AudioPreloadState.Running -> current.progress
+        is AudioPreloadState.Complete -> current.progress
+        is AudioPreloadState.Cancelled -> current.progress
+        is AudioPreloadState.Stopping -> current.progress
+        else -> null
+    }
+    val status = when (current) {
+        AudioPreloadState.Idle -> R.string.audio_preload_idle
+        is AudioPreloadState.Running -> R.string.audio_preload_running
+        is AudioPreloadState.Complete -> R.string.audio_preload_complete
+        is AudioPreloadState.Cancelled -> R.string.audio_preload_cancelled
+        is AudioPreloadState.Stopping -> R.string.audio_preload_stopping
+        AudioPreloadState.Failed -> R.string.audio_preload_failed
+    }
+    SettingsGroup(R.string.audio_preload_title) {
+        SettingSwitch(R.string.audio_preload_automatic, preferences.audioPreloadAfterScan) {
+            viewModel.setPreferences(viewModel.preferences.value.copy(audioPreloadAfterScan = it))
+        }
+        GlasmioListRow(
+            title = stringResource(status),
+            subtitle = progress?.currentTitle ?: progress?.let {
+                stringResource(R.string.audio_preload_result, it.analyzed, it.reused, it.failed)
+            } ?: stringResource(R.string.audio_preload_description),
+            detail = progress?.let { stringResource(R.string.audio_preload_count, it.processed, it.total) } ?: "—",
+            showDisclosure = false,
+        )
+        val active = current is AudioPreloadState.Running || current is AudioPreloadState.Stopping
+        GlasmioListRow(
+            title = stringResource(if (active) R.string.audio_preload_stop else if (current is AudioPreloadState.Cancelled) {
+                R.string.audio_preload_continue
+            } else R.string.audio_preload_start),
+            showDisclosure = false,
+            enabled = current !is AudioPreloadState.Stopping,
+            onClick = if (active) viewModel::cancelAudioPreload else viewModel::startAudioPreload,
+        )
     }
 }
 
