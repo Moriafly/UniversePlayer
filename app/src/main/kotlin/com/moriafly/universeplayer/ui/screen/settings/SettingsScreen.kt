@@ -145,7 +145,7 @@ internal fun SettingsScreen(
                     picker = R.string.playback_rate
                 }
                 SettingRow(R.string.dsd_output, stringResource(output.label)) { picker = R.string.dsd_output }
-                SettingRow(R.string.replay_gain, stringResource(preferences.playback.replayGain.label)) {
+                SettingRow(R.string.replay_gain, stringResource(preferences.playback.replayGain.mode.label)) {
                     picker = R.string.replay_gain
                 }
                 SettingRow(R.string.equalizer) { picker = R.string.equalizer }
@@ -276,7 +276,7 @@ internal fun SettingsScreen(
         R.string.replay_gain -> ChoiceDialog(picker, dismiss) {
             ReplayGainMode.entries.forEach { mode ->
                 DialogOption(mode.label) {
-                    onPreferences(preferences.copy(playback = preferences.playback.copy(replayGain = mode)))
+                    onPreferences(preferences.copy(playback = preferences.playback.copy(replayGain = preferences.playback.replayGain.copy(mode = mode))))
                     dismiss()
                 }
             }

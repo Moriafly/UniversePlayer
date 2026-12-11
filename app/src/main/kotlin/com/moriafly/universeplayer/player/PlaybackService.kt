@@ -44,6 +44,8 @@ import com.moriafly.universeplayer.data.playback.queue.ResolvedPlaybackQueue
 import com.moriafly.universeplayer.data.playback.queue.StoredPlaybackQueue
 import com.moriafly.universeplayer.data.playback.queue.StoredQueueTrack
 import com.moriafly.universeplayer.data.playback.queue.suggestAutoplaySong
+import com.moriafly.universeplayer.data.playback.ReplayGainCatalog
+import com.moriafly.universeplayer.data.playback.ReplayGainCatalogName
 import com.moriafly.universeplayer.data.playback.readPlaybackPreferences
 import com.moriafly.universeplayer.playback.AudioPlayer
 import com.moriafly.universeplayer.playback.ConvolutionSettings
@@ -85,6 +87,9 @@ internal class PlaybackService : Service() {
     private val queueStore by lazy { PlaybackQueueStore(preferences) }
     private val libraryPreferences by lazy { PlayerStorage.active(this).preferences("library_preferences") }
     private val library by lazy { MusicLibraryRepository(PlayerDatabase.getInstance(this)) }
+    private val replayGainCatalog by lazy {
+        ReplayGainCatalog(PlayerStorage.active(this).preferences(ReplayGainCatalogName))
+    }
     private val historyWrites = Channel<HistoryWrite>(Channel.UNLIMITED)
     private val listening = ListeningRecorder { session, span -> historyWrites.trySend(HistoryWrite.Save(session, span)) }
     private val lyricsOverlay by lazy { LyricsOverlay(this, library, scope) }
@@ -150,7 +155,7 @@ internal class PlaybackService : Service() {
         player = AudioPlayer(this, ::onTrackTransition)
         playbackPreferences = libraryPreferences.readPlaybackPreferences()
         player.setUsesAudioFocus(!playbackPreferences.allowConcurrentPlayback)
-        player.setReplayGainMode(playbackPreferences.replayGain)
+        player.setReplayGain(playbackPreferences.replayGain)
         player.setPlaybackRate(playbackPreferences.rate)
         player.setDsdOutput(
             DsdOutput.entries.firstOrNull { it.name == preferences.getString("dsd", null) } ?: DsdOutput.D2P,
@@ -179,6 +184,7 @@ internal class PlaybackService : Service() {
                 songs to songsByStoredId(songs, redirects)
             }.collect { (catalog, songs) ->
                 librarySongs = catalog
+                replayGainCatalog.updateLibrary(catalog)
                 val current = queue.value
                 val entries = current.entries.map { entry ->
                     val refreshed = songs[entry.song.id]
@@ -199,9 +205,8 @@ internal class PlaybackService : Service() {
                     }
                     saveQueue()
                     publishMediaState(state.value)
-                } else {
-                    updateUpcomingTransition()
                 }
+                refreshMeasuredReplayGain()
             }
         }
         scope.launch {
@@ -451,11 +456,17 @@ internal class PlaybackService : Service() {
 
     private fun loadSong(song: Song, relativePosition: Long) {
         val end = if (song.durationMillis > 0) song.startPositionMillis + song.durationMillis else 0
-        player.load(song.uri.toUri(), song.startPositionMillis + relativePosition, end, song.playbackRange)
+        val measured = replayGainCatalog.adjustment(song)
+        player.load(song.uri.toUri(), song.startPositionMillis + relativePosition, end, song.playbackRange, measured)
         loadedUri = song.uri
     }
 
-    suspend fun editAudioFile(uri: String, edit: suspend () -> Unit) {
+    fun refreshMeasuredReplayGain() {
+        player.setMeasuredReplayGain(queue.value.current?.song?.let(replayGainCatalog::adjustment))
+        updateUpcomingTransition()
+    }
+
+    suspend fun <T> editAudioFile(uri: String, edit: suspend () -> T): T {
         check(fileBeingEdited == null)
         fileBeingEdited = uri
         updateUpcomingTransition()
@@ -464,7 +475,7 @@ internal class PlaybackService : Service() {
                 listening.interrupt(state.value)
                 player.releaseInput()
             }
-            edit()
+            return edit()
         } finally {
             fileBeingEdited = null
             updateUpcomingTransition()
@@ -563,6 +574,7 @@ internal class PlaybackService : Service() {
             overlapMillis = overlapMillis,
             adaptive = smartMix && overlapMillis > 0,
             range = incomingRange,
+            measuredReplayGain = replayGainCatalog.adjustment(incoming),
         )
     }
 
@@ -643,7 +655,7 @@ internal class PlaybackService : Service() {
         playbackPreferences = value
         if (!value.resumeOnLaunch) resumeWhenVisible = false
         player.setUsesAudioFocus(!value.allowConcurrentPlayback)
-        player.setReplayGainMode(value.replayGain)
+        player.setReplayGain(value.replayGain)
         player.setPlaybackRate(value.rate)
         updateUpcomingTransition()
     }

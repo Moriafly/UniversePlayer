@@ -250,10 +250,6 @@ class AudioPlayer(
         equalizerProfile = profile.copy(graphicGains = profile.graphicGains.toList(), bands = profile.bands.toList())
     }
 
-    fun setReplayGainMode(mode: ReplayGainMode) {
-        setReplayGain(ReplayGainSettings(mode))
-    }
-
     fun setReplayGain(settings: ReplayGainSettings) {
         replayGainSettings = settings
     }
