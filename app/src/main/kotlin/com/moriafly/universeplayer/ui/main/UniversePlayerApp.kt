@@ -281,6 +281,7 @@ private fun LibraryApp(
         val canCompact = current != null && !inlinePlayer && viewportWidth >= 300.dp
         val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = bottomNavigationInset))
+        val browsingLibrary = destination == Destination.LIBRARY
         val listState = key(destination, collection) { rememberLazyListState() }
         val scrollNavigation = canCompact
         val navigation = rememberGlasmioNavigationScrollState(listState, enabled = scrollNavigation)
@@ -335,10 +336,11 @@ private fun LibraryApp(
             },
         ) { padding ->
             Box(
-                Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
+                Modifier.fillMaxSize().padding(top = if (browsingLibrary) 0.dp else padding.calculateTopPadding())
                     .playerNavigationScroll(navigation, listState, scrollNavigation),
             ) {
-                val bottom = padding.calculateBottomPadding() + 16.dp
+                val bottomInset = padding.calculateBottomPadding()
+                val bottom = bottomInset + 16.dp
                 when (destination) {
                     Destination.LIBRARY -> LibraryBrowser(
                         state = state,
@@ -348,7 +350,7 @@ private fun LibraryApp(
                         actions = actions,
                         viewModel = viewModel,
                         listState = listState,
-                        bottomPadding = bottom,
+                        pageInsets = padding,
                         onCollection = { collection = it },
                         onImport = { importMenu = true },
                         onNewPlaylist = {
