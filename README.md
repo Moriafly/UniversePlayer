@@ -37,3 +37,9 @@ AI 火了这一年，有些播放器上来就喊音质吊打一切。
 - USB DAC 输出，显示源文件和实际输出的采样率、位深、声道，以及能确认的重采样和格式转换。
 - 本地曲库批量入库、CUE 分轨、无缝播放、ReplayGain。
 - 可复测的音频链路，公开测试设备、源文件、输出格式和音量设置。
+
+## 字体与开源声明
+
+Apple 的 SF Pro 标准许可禁止将字体嵌入软件，因此播放界面使用 Android 系统字体。[Apple 字体许可](https://developer.apple.com/fonts/)
+
+本软件遵守所使用的各项开源软件许可证。具体依赖可参考 [Gradle 依赖配置](gradle/libs.versions.toml) 和 [Rust 依赖配置](rust/player-core/Cargo.toml)。
