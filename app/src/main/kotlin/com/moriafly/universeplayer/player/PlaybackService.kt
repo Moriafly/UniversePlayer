@@ -27,6 +27,7 @@ import com.moriafly.universeplayer.data.entity.ListeningSession
 import com.moriafly.universeplayer.data.entity.ListeningSpan
 import com.moriafly.universeplayer.data.entity.TrackRedirect
 import com.moriafly.universeplayer.data.equalizer.readEqualizer
+import com.moriafly.universeplayer.data.equalizer.LocalConvolutionStore
 import com.moriafly.universeplayer.data.library.ListeningRecorder
 import com.moriafly.universeplayer.data.library.MusicLibraryRepository
 import com.moriafly.universeplayer.data.library.Song
@@ -45,6 +46,7 @@ import com.moriafly.universeplayer.data.playback.queue.StoredQueueTrack
 import com.moriafly.universeplayer.data.playback.queue.suggestAutoplaySong
 import com.moriafly.universeplayer.data.playback.readPlaybackPreferences
 import com.moriafly.universeplayer.playback.AudioPlayer
+import com.moriafly.universeplayer.playback.ConvolutionSettings
 import com.moriafly.universeplayer.playback.DsdOutput
 import com.moriafly.universeplayer.playback.EqualizerProfile
 import com.moriafly.universeplayer.playback.PlaybackFailure
@@ -148,6 +150,7 @@ internal class PlaybackService : Service() {
             DsdOutput.entries.firstOrNull { it.name == preferences.getString("dsd", null) } ?: DsdOutput.D2P,
         )
         player.setEqualizer(preferences.readEqualizer())
+        player.setConvolution(LocalConvolutionStore(this).read().settings)
         mediaSession = MediaSession(this, "UniversePlayer").apply {
             setSessionActivity(launchApp)
             setCallback(object : MediaSession.Callback() {
@@ -657,6 +660,8 @@ internal class PlaybackService : Service() {
     }
 
     fun setEqualizer(profile: EqualizerProfile) = player.setEqualizer(profile)
+
+    fun setConvolution(settings: ConvolutionSettings) = player.setConvolution(settings)
 
     fun refreshLyricsOverlay() {
         lyricsOverlay.reset()

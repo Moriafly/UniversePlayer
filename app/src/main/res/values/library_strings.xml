@@ -189,7 +189,7 @@
     <string name="eq_sample_rate">Sample rate</string>
     <string name="eq_effective_preamp">Effective preamp</string>
     <string name="eq_peak">Peak response</string>
-    <string name="eq_pcm_only">Equalization is applied to PCM output</string>
+    <string name="eq_pcm_only">Equalization is applied to Android PCM output</string>
     <string name="eq_above_nyquist">%1$s (above output range)</string>
     <string name="eq_unavailable_bands">%1$d filters are above the output frequency range</string>
     <string name="eq_add_filter">Add filter</string>

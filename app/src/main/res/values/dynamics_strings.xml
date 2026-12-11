@@ -1,0 +1,16 @@
+<resources>
+    <string name="eq_dynamics">Dynamics</string>
+    <string name="eq_dynamics_pcm_only">Dynamics processing is available with PCM output</string>
+    <string name="eq_compressor">Compressor</string>
+    <string name="eq_compressor_threshold">Threshold</string>
+    <string name="eq_compressor_ratio">Ratio</string>
+    <string name="eq_compressor_knee">Knee width</string>
+    <string name="eq_compressor_attack">Attack</string>
+    <string name="eq_dynamics_release">Release</string>
+    <string name="eq_compressor_makeup">Makeup gain</string>
+    <string name="eq_limiter_input_gain">Input gain</string>
+    <string name="eq_limiter_ceiling">Output ceiling</string>
+    <string name="eq_dynamics_db">%1$.1f dB</string>
+    <string name="eq_dynamics_ratio">%1$.1f:1</string>
+    <string name="eq_dynamics_ms">%1$.0f ms</string>
+</resources>

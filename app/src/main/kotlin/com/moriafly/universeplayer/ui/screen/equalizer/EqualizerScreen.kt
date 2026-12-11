@@ -69,6 +69,8 @@ private enum class EqualizerPage(val title: Int) {
     PRESETS(R.string.eq_presets),
     RESPONSE(R.string.eq_response),
     EXPORT(R.string.eq_export),
+    CONVOLUTION(R.string.convolution_reverb),
+    DYNAMICS(R.string.eq_dynamics),
 }
 
 @Composable
@@ -104,6 +106,8 @@ internal fun EqualizerScreen(
                         )
                         GlasmioListRow(title = stringResource(R.string.eq_presets), onClick = { page = EqualizerPage.PRESETS })
                         GlasmioListRow(title = stringResource(R.string.eq_response), onClick = { page = EqualizerPage.RESPONSE })
+                        GlasmioListRow(title = stringResource(R.string.convolution_reverb), onClick = { page = EqualizerPage.CONVOLUTION })
+                        GlasmioListRow(title = stringResource(R.string.eq_dynamics), onClick = { page = EqualizerPage.DYNAMICS })
                     }
                 }
                 if (format != null && format !is PlaybackFormat.Pcm) item {
@@ -120,11 +124,6 @@ internal fun EqualizerScreen(
                             title = { PlayerText(stringResource(R.string.eq_headroom)) },
                             checked = profile.automaticHeadroom,
                             onCheckedChange = { setProfile(profile.copy(automaticHeadroom = it)) },
-                        )
-                        GlasmioSwitchPreference(
-                            title = { PlayerText(stringResource(R.string.eq_limiter)) },
-                            checked = profile.limiter,
-                            onCheckedChange = { setProfile(profile.copy(limiter = it)) },
                         )
                     }
                 }
@@ -168,6 +167,13 @@ internal fun EqualizerScreen(
                         GlasmioListRow(stringResource(R.string.eq_export), onClick = { page = EqualizerPage.EXPORT })
                     }
                 }
+            }
+            EqualizerPage.CONVOLUTION -> item {
+                ConvolutionControls(viewModel, format, documents::openImpulseResponse)
+            }
+            EqualizerPage.DYNAMICS -> {
+                dynamicsControls(profile, setProfile)
+                item { EqualizerNote(stringResource(R.string.eq_dynamics_pcm_only)) }
             }
             EqualizerPage.MODE -> items(EqualizerMode.entries) { mode ->
                 GlasmioListRow(
@@ -267,6 +273,61 @@ internal fun EqualizerScreen(
                 }, GlasmioAlertButtonRole.Destructive),
             ),
         )
+    }
+}
+
+@Composable
+private fun ConvolutionControls(
+    viewModel: EqualizerViewModel,
+    format: PlaybackFormat?,
+    onChooseImpulse: () -> Unit,
+) {
+    val state by viewModel.convolution.collectAsStateWithLifecycle()
+    val value = state.value
+    val hasImpulse = value.response != null
+    val canEdit = hasImpulse && !state.updatingImpulse
+    GlasmioGroupedList {
+        GlasmioSwitchPreference(
+            title = { PlayerText(stringResource(R.string.convolution_reverb)) },
+            checked = value.enabled,
+            isEnabled = canEdit,
+            onCheckedChange = viewModel::setConvolutionEnabled,
+        )
+        GlasmioListRow(
+            title = stringResource(R.string.impulse_response),
+            subtitle = when {
+                state.updatingImpulse -> stringResource(R.string.impulse_response_loading)
+                hasImpulse -> value.response?.title
+                else -> stringResource(R.string.impulse_response_select)
+            },
+            enabled = !state.updatingImpulse,
+            onClick = onChooseImpulse,
+        )
+        GlasmioListRow(
+            title = stringResource(R.string.impulse_response_clear),
+            enabled = canEdit,
+            showDisclosure = false,
+            onClick = viewModel::removeImpulse,
+        )
+    }
+    val mixTitle = stringResource(R.string.convolution_mix)
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            PlayerText(mixTitle)
+            PlayerText(
+                java.text.NumberFormat.getPercentInstance().format(value.wetMix),
+                color = GlasmioTheme.colors.secondaryContent,
+            )
+        }
+        GlasmioSlider(
+            value = value.wetMix,
+            onValueChange = viewModel::setConvolutionMix,
+            enabled = canEdit,
+            modifier = Modifier.semantics { contentDescription = mixTitle },
+        )
+    }
+    if (format != null && format !is PlaybackFormat.Pcm) {
+        EqualizerNote(stringResource(R.string.convolution_pcm_only))
     }
 }
 

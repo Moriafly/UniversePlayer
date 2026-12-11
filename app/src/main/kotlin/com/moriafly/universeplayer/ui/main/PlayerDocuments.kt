@@ -73,6 +73,10 @@ internal class PlayerDocuments(
 
     private val openEqualizerLauncher = activity.registerForActivityResult(LocalDocument()) { uri -> uri?.let(equalizerViewModel::importEqualizer) }
 
+    private val openImpulseLauncher = activity.registerForActivityResult(LocalDocument()) { uri ->
+        uri?.let(equalizerViewModel::importImpulse)
+    }
+
     private val saveEqualizerLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val token = equalizerExportToken
         equalizerExportToken = null
@@ -243,6 +247,10 @@ internal class PlayerDocuments(
 
     fun openEqualizer() {
         openEqualizerLauncher.launch(arrayOf("*/*"))
+    }
+
+    fun openImpulseResponse() {
+        openImpulseLauncher.launch(arrayOf("*/*"))
     }
 
     fun scanDevice() {

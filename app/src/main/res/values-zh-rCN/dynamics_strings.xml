@@ -1,0 +1,16 @@
+<resources>
+    <string name="eq_dynamics">动态处理</string>
+    <string name="eq_dynamics_pcm_only">动态处理仅适用于 PCM 输出</string>
+    <string name="eq_compressor">压缩器</string>
+    <string name="eq_compressor_threshold">阈值</string>
+    <string name="eq_compressor_ratio">压缩比</string>
+    <string name="eq_compressor_knee">转折宽度</string>
+    <string name="eq_compressor_attack">起效时间</string>
+    <string name="eq_dynamics_release">释放时间</string>
+    <string name="eq_compressor_makeup">补偿增益</string>
+    <string name="eq_limiter_input_gain">输入增益</string>
+    <string name="eq_limiter_ceiling">输出上限</string>
+    <string name="eq_dynamics_db">%1$.1f dB</string>
+    <string name="eq_dynamics_ratio">%1$.1f:1</string>
+    <string name="eq_dynamics_ms">%1$.0f ms</string>
+</resources>

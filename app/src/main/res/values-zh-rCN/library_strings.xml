@@ -187,7 +187,7 @@
     <string name="eq_sample_rate">采样率</string>
     <string name="eq_effective_preamp">实际前级增益</string>
     <string name="eq_peak">频响峰值</string>
-    <string name="eq_pcm_only">均衡器作用于 PCM 输出</string>
+    <string name="eq_pcm_only">均衡器作用于 Android PCM 输出</string>
     <string name="eq_above_nyquist">%1$s（超出输出频率范围）</string>
     <string name="eq_unavailable_bands">%1$d 个滤波器超出输出频率范围</string>
     <string name="eq_add_filter">添加滤波器</string>
