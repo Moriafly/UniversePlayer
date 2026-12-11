@@ -3,6 +3,7 @@ package com.moriafly.universeplayer.data.library
 import androidx.room.withTransaction
 import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.entity.AlbumArtist
+import com.moriafly.universeplayer.data.entity.AlbumRipLog
 import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.AudioFile
 import com.moriafly.universeplayer.data.entity.AudioFileAlias
@@ -41,6 +42,16 @@ internal class MusicLibraryRepository(
     fun observeTrackRedirects() = dao.observeTrackRedirects()
 
     suspend fun getSong(id: UUID): Song? = dao.getSong(resolveTrackId(id))
+
+    fun observeRipLogs(albumId: UUID) = dao.observeRipLogs(albumId)
+
+    suspend fun attachRipLog(log: AlbumRipLog) = database.withTransaction {
+        if (!dao.hasIdenticalRipLog(log.albumId, log.text, log.sourceUri)) dao.upsertRipLog(log)
+    }
+
+    suspend fun matchRipLogAlbum(log: RipLog, trackIds: Set<UUID>): UUID? = database.withTransaction {
+        log.matchAlbum(trackIds.chunked(500).flatMap { dao.getRipLogCandidates(it) })
+    }
 
     suspend fun removeDuplicates(choices: List<DuplicateRemoval>): Int = database.withTransaction {
         if (choices.isEmpty()) return@withTransaction 0

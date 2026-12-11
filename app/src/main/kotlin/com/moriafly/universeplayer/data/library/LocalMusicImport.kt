@@ -9,6 +9,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
+import com.moriafly.universeplayer.data.entity.AlbumRipLog
 import com.moriafly.universeplayer.data.metadata.AlbumTags
 import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
 import com.moriafly.universeplayer.data.metadata.ArtistDetails
@@ -121,7 +122,7 @@ internal class LocalMusicImport(
                 if (type == DocumentsContract.Document.MIME_TYPE_DIR) {
                     pending.add(document to listOf(folder, name).filter { it.isNotBlank() }.joinToString("/"))
                 } else if (type.startsWith("audio/") || name.substringAfterLast('.').lowercase(Locale.ROOT) in audioExtensions
-                    || name.endsWith(".cue", ignoreCase = true)
+                    || name.endsWith(".cue", ignoreCase = true) || name.endsWith(".log", ignoreCase = true)
                 ) {
                     sources.add(AudioSource(
                         DocumentsContract.buildDocumentUriUsingTree(tree, document),
@@ -163,8 +164,11 @@ internal class LocalMusicImport(
     }
 
     private suspend fun import(sources: List<AudioSource>): ImportResult {
-        val (descriptors, audio) = sources.partition { it.name.endsWith(".cue", ignoreCase = true) }
+        val (logs, music) = sources.partition { it.name.endsWith(".log", ignoreCase = true) }
+        val (descriptors, audio) = music.partition { it.name.endsWith(".cue", ignoreCase = true) }
         val (cueFiles, unmatched) = resolveCueFiles(descriptors, audio)
+        val foldersWithLogs = logs.mapTo(hashSetOf(), AudioSource::folder)
+        val indexedByFolder = mutableMapOf<String, MutableSet<UUID>>()
         var imported = 0
         var failed = unmatched
         val reconnect = library.hasFilesToReconnect()
@@ -173,11 +177,37 @@ internal class LocalMusicImport(
             try {
                 val indexed = index(source, reconnect, cueFiles[source.uri])
                 imported += indexed.size
+                if (foldersWithLogs.isNotEmpty()) {
+                    var folder = source.folder
+                    while (true) {
+                        if (folder in foldersWithLogs) indexedByFolder.getOrPut(folder) { mutableSetOf() }.addAll(indexed)
+                        if (folder.isEmpty()) break
+                        folder = folder.substringBeforeLast('/', "")
+                    }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 // A malformed or inaccessible file should not interrupt the rest of the scan.
                 failed++
+            }
+        }
+        for (source in logs) {
+            currentCoroutineContext().ensureActive()
+            val candidates = indexedByFolder[source.folder] ?: continue
+            try {
+                val text = readRipLogText(context, source.uri) ?: continue
+                val log = RipLog.parse(text) ?: continue
+                val album = library.matchRipLogAlbum(log, candidates) ?: continue
+                library.attachRipLog(AlbumRipLog(album, source.uri.toString(), source.name, text))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: IOException) {
+                // Continue scanning the album when a sidecar is unreadable.
+            } catch (_: IllegalArgumentException) {
+                // Ignore malformed or oversized auxiliary logs.
+            } catch (_: SecurityException) {
+                // The provider can revoke access while the scan runs.
             }
         }
         return ImportResult(imported, failed)
@@ -470,6 +500,9 @@ internal class LocalMusicImport(
 }
 
 internal const val MAX_LOCAL_TEXT_BYTES = 1_048_576
+
+internal fun readRipLogText(context: Context, uri: Uri): String? =
+    readLocalText(context, uri, Charset.forName("windows-1252"))
 
 internal fun readLocalText(context: Context, uri: Uri, fallbackCharset: Charset? = null): String? =
     context.contentResolver.openInputStream(uri)?.use { stream ->

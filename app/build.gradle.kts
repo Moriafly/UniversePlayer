@@ -30,6 +30,7 @@ android {
     }
 
     buildFeatures.compose = true
+    sourceSets.getByName("androidTest").assets.srcDir("schemas")
 }
 
 kotlin.compilerOptions.jvmTarget = JvmTarget.JVM_21

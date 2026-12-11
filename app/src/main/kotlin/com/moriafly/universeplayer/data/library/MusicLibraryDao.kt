@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Upsert
 import com.moriafly.universeplayer.data.entity.Album
 import com.moriafly.universeplayer.data.entity.AlbumArtist
+import com.moriafly.universeplayer.data.entity.AlbumRipLog
 import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.Artist
 import com.moriafly.universeplayer.data.entity.AudioFile
@@ -137,6 +138,35 @@ internal interface MusicLibraryDao {
 
     @Query("$SONGS_WITH_USER_STATE AND tracks.id = :id")
     suspend fun getSong(id: UUID): Song?
+
+    @Query("SELECT * FROM album_rip_logs WHERE albumId = :albumId ORDER BY fileName COLLATE NOCASE, sourceUri")
+    fun observeRipLogs(albumId: UUID): Flow<List<AlbumRipLog>>
+
+    @Query(
+        """
+        SELECT EXISTS(SELECT 1 FROM album_rip_logs WHERE albumId = :albumId AND text = :text AND sourceUri != :sourceUri)
+        """,
+    )
+    suspend fun hasIdenticalRipLog(albumId: UUID, text: String, sourceUri: String): Boolean
+
+    @Upsert
+    suspend fun upsertRipLog(log: AlbumRipLog)
+
+    @Query(
+        """
+        SELECT albums.id AS albumId, albums.title, audio_files.displayName AS fileName,
+            COALESCE((
+                SELECT artists.name FROM album_artists JOIN artists ON artists.id = album_artists.artistId
+                WHERE album_artists.albumId = albums.id ORDER BY album_artists.position LIMIT 1
+            ), '') AS artist
+        FROM tracks
+        JOIN audio_files ON audio_files.id = tracks.audioFileId
+        JOIN album_tracks ON album_tracks.trackId = tracks.id
+        JOIN albums ON albums.id = album_tracks.albumId
+        WHERE tracks.id IN (:trackIds) AND tracks.id NOT IN $REDIRECTED_TRACK_IDS
+        """,
+    )
+    suspend fun getRipLogCandidates(trackIds: List<UUID>): List<RipLogCandidate>
 
     @Query(SONGS_BY_TITLE)
     suspend fun getSongs(): List<Song>
