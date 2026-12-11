@@ -7,6 +7,10 @@ license = "GPL-3.0-only"
 [lib]
 crate-type = ["cdylib"]
 
+[dependencies]
+ebur128 = "0.1.11"
+realfft = "3.5.0"
+
 [build-dependencies]
 cc = "1.2"
 
