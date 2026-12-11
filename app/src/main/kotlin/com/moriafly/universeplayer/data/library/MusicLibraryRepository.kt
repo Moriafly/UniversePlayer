@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.entity.AlbumArtist
 import com.moriafly.universeplayer.data.entity.AlbumTrack
+import com.moriafly.universeplayer.data.entity.AudioFile
+import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
 import com.moriafly.universeplayer.data.entity.TrackTag
@@ -19,6 +21,41 @@ internal class MusicLibraryRepository(
     private val database: PlayerDatabase,
 ) {
     private val dao = database.musicLibraryDao()
+
+    fun observeSongs() = dao.observeSongs()
+    fun observeSongGenres() = dao.observeSongGenres()
+
+    suspend fun toggleFavorite(id: UUID) = updateUserState(id) { copy(isFavorite = !isFavorite) }
+
+    suspend fun recordPlay(id: UUID) = updateUserState(id) {
+        val now = System.currentTimeMillis().coerceAtLeast(lastPlayedAtEpochMillis)
+        copy(
+            playCount = playCount + 1,
+            firstPlayedAtEpochMillis = firstPlayedAtEpochMillis.takeIf { it != 0L } ?: now,
+            lastPlayedAtEpochMillis = now,
+        )
+    }
+
+    private suspend fun updateUserState(
+        id: UUID,
+        update: TrackUserState.() -> TrackUserState,
+    ) = database.withTransaction {
+        if (dao.getTrack(id) == null) return@withTransaction
+        val state = dao.getTrackUserState(id) ?: TrackUserState(
+            trackId = id,
+            isFavorite = false,
+            rating = 0,
+            playCount = 0,
+            skipCount = 0,
+            cumulativePlayedMillis = 0,
+            firstPlayedAtEpochMillis = 0,
+            lastPlayedAtEpochMillis = 0,
+            lastSkippedAtEpochMillis = 0,
+            resumePositionMillis = 0,
+            notes = "",
+        )
+        dao.upsertTrackUserState(state.update())
+    }
 
     suspend fun getTracks(after: TrackCursor?, limit: Int): List<LibraryTrack> {
         require(limit > 0)

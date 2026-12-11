@@ -26,6 +26,56 @@ private const val TRACK_WITH_FILE = """
     JOIN audio_files ON audio_files.id = tracks.audioFileId
 """
 
+private const val SONGS_WITH_USER_STATE = """
+    SELECT tracks.id, tracks.title, audio_files.uri, audio_files.relativePath AS folder,
+        COALESCE((
+            SELECT GROUP_CONCAT(creditedName, ', ') FROM (
+                SELECT creditedName FROM track_artists
+                WHERE trackId = tracks.id ORDER BY position
+            )
+        ), '') AS artist,
+        COALESCE(albums.title, '') AS album, albums.id AS albumId,
+        COALESCE(album_tracks.trackNumber, 0) AS trackNumber,
+        COALESCE(album_tracks.discNumber, 0) AS discNumber,
+        tracks.durationMillis, tracks.startPositionMillis, tracks.addedAtEpochMillis,
+        COALESCE(track_user_state.isFavorite, 0) AS isFavorite,
+        COALESCE(track_user_state.lastPlayedAtEpochMillis, 0) AS lastPlayedAtEpochMillis,
+        COALESCE(track_user_state.playCount, 0) AS playCount,
+        audio_files.scannedAtEpochMillis AS artworkRevision
+    FROM tracks
+    JOIN audio_files ON audio_files.id = tracks.audioFileId
+    LEFT JOIN album_tracks ON album_tracks.trackId = tracks.id
+    LEFT JOIN albums ON albums.id = album_tracks.albumId
+    LEFT JOIN track_user_state ON track_user_state.trackId = tracks.id
+    ORDER BY tracks.title COLLATE NOCASE, tracks.id
+"""
+
+private const val SONG_GENRES = """
+    SELECT track_genres.trackId, genres.name
+    FROM track_genres JOIN genres ON genres.id = track_genres.genreId
+"""
+
+internal data class SongGenre(val trackId: UUID, val name: String)
+
+internal data class Song(
+    val id: UUID,
+    val title: String,
+    val uri: String,
+    val folder: String,
+    val artist: String,
+    val album: String,
+    val albumId: UUID?,
+    val trackNumber: Int,
+    val discNumber: Int,
+    val durationMillis: Long,
+    val startPositionMillis: Long,
+    val addedAtEpochMillis: Long,
+    val isFavorite: Boolean,
+    val lastPlayedAtEpochMillis: Long,
+    val playCount: Long,
+    val artworkRevision: Long,
+)
+
 internal data class LibraryTrack(
     val id: UUID,
     val title: String,
@@ -53,6 +103,15 @@ internal data class LibraryArtistCredit(
 
 @Dao
 internal interface MusicLibraryDao {
+    @Query(SONGS_WITH_USER_STATE)
+    fun observeSongs(): Flow<List<Song>>
+
+    @Query(SONG_GENRES)
+    fun observeSongGenres(): Flow<List<SongGenre>>
+
+    @Query("SELECT * FROM track_user_state WHERE trackId = :id")
+    suspend fun getTrackUserState(id: UUID): TrackUserState?
+
     @Query("$TRACK_WITH_FILE ORDER BY tracks.addedAtEpochMillis, tracks.id LIMIT :limit")
     suspend fun getTracks(limit: Int): List<LibraryTrack>
 
