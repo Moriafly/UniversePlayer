@@ -211,7 +211,7 @@ internal fun OptionsMenu(
                         .clickable(role = Role.Button, onClick = expand),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SfIcon("ellipsis", stringResource(label), tint = GlasmioTheme.colors.content)
+                    SfIcon("ellipsis", stringResource(label), tint = GlasmioTheme.colors.content, size = 18.dp)
                 }
             } else {
                 PlayerIcon(R.drawable.ic_more, label, expand, size = 38.dp, iconSize = 17.dp)
