@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.moriafly.universeplayer.data.entity.Album
 import com.moriafly.universeplayer.data.entity.AlbumArtist
+import com.moriafly.universeplayer.data.entity.AlbumRipLog
 import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.Artist
 import com.moriafly.universeplayer.data.entity.AudioFile
@@ -40,6 +41,7 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
         AlbumTrack::class,
         TrackArtist::class,
         AlbumArtist::class,
+        AlbumRipLog::class,
         TrackGenre::class,
         TrackTag::class,
         TrackUserState::class,
@@ -50,7 +52,7 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
         ListeningSession::class,
         ListeningSpan::class,
     ],
-    version = 7,
+    version = 8,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -58,6 +60,7 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8),
     ],
     exportSchema = true,
 )
