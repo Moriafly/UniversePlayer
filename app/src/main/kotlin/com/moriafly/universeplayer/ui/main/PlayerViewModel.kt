@@ -37,17 +37,20 @@ import com.moriafly.universeplayer.data.library.buildListeningReport
 import com.moriafly.universeplayer.data.lyrics.DEFAULT_LYRIC_SIZE
 import com.moriafly.universeplayer.data.lyrics.putLyricsDisplayPreferences
 import com.moriafly.universeplayer.data.lyrics.readLyricsDisplayPreferences
+import com.moriafly.universeplayer.data.playback.LibraryAudioPreloader
 import com.moriafly.universeplayer.data.playback.PLAYBACK_PITCH_KEY
 import com.moriafly.universeplayer.data.playback.PLAYBACK_SPEED_KEY
-import com.moriafly.universeplayer.data.playback.LibraryAudioPreloader
-import com.moriafly.universeplayer.data.settings.AudioPreloadKey
 import com.moriafly.universeplayer.data.playback.RecentAudioRepository
+import com.moriafly.universeplayer.data.playback.ReplayGainCatalogName
+import com.moriafly.universeplayer.data.playback.ReplayGainScanState
+import com.moriafly.universeplayer.data.playback.ReplayGainTagBatch
+import com.moriafly.universeplayer.data.playback.putCrossfeedSettings
 import com.moriafly.universeplayer.data.playback.putPlaybackPreferences
 import com.moriafly.universeplayer.data.playback.readPlaybackPreferences
 import com.moriafly.universeplayer.data.playback.readPlaybackRate
+import com.moriafly.universeplayer.data.playback.scanReplayGain
 import com.moriafly.universeplayer.data.settings.LibraryPreferences
-import com.moriafly.universeplayer.data.settings.PlayerBackgroundMode
-import com.moriafly.universeplayer.data.settings.SongSort
+import com.moriafly.universeplayer.data.settings.AudioPreloadKey
 import com.moriafly.universeplayer.data.settings.SpectrumColor
 import com.moriafly.universeplayer.data.settings.SpectrumColorKey
 import com.moriafly.universeplayer.data.settings.SpectrumStyle
@@ -55,25 +58,31 @@ import com.moriafly.universeplayer.data.settings.SpectrumStyleKey
 import com.moriafly.universeplayer.data.settings.WaveformHeight
 import com.moriafly.universeplayer.data.settings.WaveformHeightKey
 import com.moriafly.universeplayer.data.settings.WaveformProgressKey
+import com.moriafly.universeplayer.data.settings.PlayerBackgroundMode
+import com.moriafly.universeplayer.data.settings.SongSort
 import com.moriafly.universeplayer.data.settings.ThemeMode
 import com.moriafly.universeplayer.data.settings.playerBackgroundSpeeds
-import com.moriafly.universeplayer.data.playback.putCrossfeedSettings
 import com.moriafly.universeplayer.playback.CrossfeedSettings
 import com.moriafly.universeplayer.playback.PlaybackRate
+import com.moriafly.universeplayer.playback.ReplayGainAdjustment
 import com.moriafly.universeplayer.player.PlaybackService
 import com.moriafly.universeplayer.ui.screen.settings.BackupUiState
 import com.moriafly.universeplayer.ui.screen.settings.PlaylistSyncUiState
+import com.moriafly.universeplayer.ui.screen.settings.ReplayGainTagWork
 import com.moriafly.universeplayer.ui.screen.tracktags.TagAccessRequest
 import com.moriafly.universeplayer.ui.screen.tracktags.TagEditorUiState
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -82,6 +91,15 @@ import kotlinx.coroutines.withContext
 
 internal class PlayerViewModel(private val application: Application) : AndroidViewModel(application) {
     private val library = MusicLibraryRepository(PlayerDatabase.getInstance(application))
+    private val audioPreloader = LibraryAudioPreloader(
+        context = application,
+        library = library,
+        scope = viewModelScope,
+    )
+    val audioPreload = audioPreloader.state
+    private val mutableReplayGainScan = MutableStateFlow<ReplayGainScanState>(ReplayGainScanState.Idle)
+    val replayGainScan = mutableReplayGainScan.asStateFlow()
+    private var replayGainJob: Job? = null
     private val backup = LocalLibraryBackup(application)
     private val mutableBackup = MutableStateFlow(BackupUiState(canReturn = PlayerStorage.previous(application) != null))
     val backupState = mutableBackup.asStateFlow()
@@ -90,18 +108,23 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
     val libraryRestarts = restartLibrary.receiveAsFlow()
     private val listeningHistory = PlayerDatabase.getInstance(application).listeningHistoryDao()
     private val importer = LocalMusicImport(application, library)
-    private val audioPreloader = LibraryAudioPreloader(
-        context = application,
-        library = library,
-        scope = viewModelScope,
-    )
-    val audioPreload = audioPreloader.state
     private val playlistFiles = LocalPlaylistFiles(application, library, importer)
     private val playlistFolderSync = PlaylistFolderSync(application, library, playlistFiles)
     private val tagWriter = TrackTagEditor(application)
     private val settings = PlayerStorage.active(application).preferences("library_preferences")
     private val mutableService = MutableStateFlow<PlaybackService?>(null)
     val service = mutableService.asStateFlow()
+    val replayGainTags = ReplayGainTagWork(
+        resolver = application.contentResolver,
+        scope = viewModelScope,
+        batch = ReplayGainTagBatch(
+            application, PlayerStorage.active(application).preferences(ReplayGainCatalogName), library, importer, tagWriter,
+        ),
+        songs = library.observeSongs(),
+        playback = service,
+    )
+    private val mutableAnalyzedTrack = MutableStateFlow<Song?>(null)
+    val analyzedTrack = mutableAnalyzedTrack.asStateFlow()
 
     val uiState = combine(
         library.observeSongs(),
@@ -139,9 +162,9 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
                 ?: WaveformHeight.TALL,
             spectrumStyle = SpectrumStyle.entries.firstOrNull { it.name == settings.getString(SpectrumStyleKey, null) }
                 ?: SpectrumStyle.OFF,
-            audioPreloadAfterScan = settings.getBoolean(AudioPreloadKey, false),
             spectrumColor = SpectrumColor.entries.firstOrNull { it.name == settings.getString(SpectrumColorKey, null) }
                 ?: SpectrumColor.WHITE,
+            audioPreloadAfterScan = settings.getBoolean(AudioPreloadKey, false),
         ),
     )
     val preferences = mutablePreferences.asStateFlow()
@@ -200,6 +223,54 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
     fun startAudioPreload() = audioPreloader.start()
 
     fun cancelAudioPreload() = audioPreloader.cancel()
+
+    fun startReplayGainScan() {
+        if (replayGainJob != null || replayGainTags.isBusy) return
+        val launched = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val catalog = PlayerStorage.active(application).preferences(ReplayGainCatalogName)
+                scanReplayGain(application, catalog, library.observeSongs().first()).collect { state ->
+                    mutableReplayGainScan.value = state
+                    if (state is ReplayGainScanState.Complete) service.value?.refreshMeasuredReplayGain()
+                }
+            } catch (error: CancellationException) {
+                mutableReplayGainScan.value = ReplayGainScanState.Cancelled
+                throw error
+            } catch (_: Exception) {
+                mutableReplayGainScan.value = ReplayGainScanState.Failed
+            } finally {
+                replayGainJob = null
+            }
+        }
+        replayGainJob = launched.takeUnless { it.isCompleted }
+    }
+
+    fun cancelReplayGainScan() {
+        replayGainJob?.cancel()
+    }
+
+    fun prepareReplayGainTags() {
+        if (canPrepareReplayGain()) replayGainTags.prepare()
+    }
+
+    fun openTrackAnalysis(song: Song) {
+        mutableAnalyzedTrack.value = song
+    }
+
+    fun closeTrackAnalysis() {
+        mutableAnalyzedTrack.value = null
+    }
+
+    fun saveTrackReplayGain(song: Song, adjustment: ReplayGainAdjustment) {
+        if (canPrepareReplayGain()) replayGainTags.saveTrack(song, adjustment)
+    }
+
+    fun prepareTrackReplayGainTags(song: Song, adjustment: ReplayGainAdjustment) {
+        if (canPrepareReplayGain()) replayGainTags.prepareTrack(song, adjustment)
+    }
+
+    private fun canPrepareReplayGain(): Boolean =
+        replayGainJob == null && (mutableTagEditor.value as? TagEditorUiState.Ready)?.saving != true
 
     fun importFiles(uris: List<Uri>) = import {
         val accessible = uris.filter(::keepAccess)
@@ -271,6 +342,7 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
     }
 
     private suspend fun activateLibrary(storage: PlayerStorage) {
+        replayGainTags.stopForLibrarySwitch()
         service.value?.pause()
         service.value?.checkpointForBackup()
         withContext(Dispatchers.IO + NonCancellable) { PlayerStorage.select(application, storage.profile) }
@@ -396,9 +468,9 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
         }
     }
 
-    fun setSongRating(id: UUID, rating: Int) = edit { library.setRating(id, rating) }
-
     fun toggleFavorite(id: UUID) = edit { library.toggleFavorite(id) }
+
+    fun setSongRating(id: UUID, rating: Int) = edit { library.setRating(id, rating) }
 
     fun savePlaylist(name: String, existing: Playlist?, initialSong: UUID?) = edit {
         if (existing != null) {
@@ -430,6 +502,7 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
     suspend fun songDetails(id: UUID) = library.getTrack(id)
 
     fun editTags(song: Song) {
+        if (replayGainTags.isBusy) return
         val loading = TagEditorUiState.Loading(song)
         mutableTagEditor.value = loading
         viewModelScope.launch {
@@ -468,6 +541,7 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
     }
 
     fun saveTags() {
+        if (replayGainTags.isBusy) return
         val current = mutableTagEditor.value as? TagEditorUiState.Ready ?: return
         if (current.saving || !current.hasChanges) return
         val saving = current.copy(saving = true, error = null)
@@ -557,8 +631,8 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
             .putBoolean(WaveformProgressKey, value.waveformProgress)
             .putString(WaveformHeightKey, value.waveformHeight.name)
             .putString(SpectrumStyleKey, value.spectrumStyle.name)
-            .putBoolean(AudioPreloadKey, value.audioPreloadAfterScan)
             .putString(SpectrumColorKey, value.spectrumColor.name)
+            .putBoolean(AudioPreloadKey, value.audioPreloadAfterScan)
             .putString("sort", value.sort.name)
             .putBoolean("descending", value.descending)
             .putInt("lyric_size", value.lyricSize)

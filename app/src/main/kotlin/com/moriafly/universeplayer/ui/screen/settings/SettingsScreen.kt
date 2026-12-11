@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -26,16 +28,18 @@ import com.moriafly.universeplayer.R
 import com.moriafly.universeplayer.data.library.PlaylistSyncIssue
 import com.moriafly.universeplayer.data.lyrics.DEFAULT_LYRIC_SIZE
 import com.moriafly.universeplayer.data.playback.AudioPreloadState
+import com.moriafly.universeplayer.data.playback.ReplayGainScanState
 import com.moriafly.universeplayer.data.playback.TransitionStyle
 import com.moriafly.universeplayer.data.settings.LibraryPreferences
-import com.moriafly.universeplayer.data.settings.PlayerBackgroundMode
-import com.moriafly.universeplayer.data.settings.SongSort
 import com.moriafly.universeplayer.data.settings.SpectrumColor
 import com.moriafly.universeplayer.data.settings.WaveformHeight
+import com.moriafly.universeplayer.data.settings.PlayerBackgroundMode
+import com.moriafly.universeplayer.data.settings.SongSort
 import com.moriafly.universeplayer.data.settings.ThemeMode
 import com.moriafly.universeplayer.data.settings.playerBackgroundSpeeds
 import com.moriafly.universeplayer.playback.DsdOutput
 import com.moriafly.universeplayer.playback.ReplayGainMode
+import com.moriafly.universeplayer.playback.ReplayGainSettings
 import com.moriafly.universeplayer.player.PlaybackService
 import com.moriafly.universeplayer.ui.component.ChoiceDialog
 import com.moriafly.universeplayer.ui.component.DialogOption
@@ -46,15 +50,17 @@ import com.moriafly.universeplayer.ui.main.LocalPlayerDocuments
 import com.moriafly.universeplayer.ui.main.PlayerViewModel
 import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerScreen
 import com.moriafly.universeplayer.ui.screen.player.PlaybackRateSheet
+import com.moriafly.universeplayer.ui.screen.player.SpectrumStylePicker
 import com.moriafly.universeplayer.ui.screen.player.playbackSpeedLabel
 import com.moriafly.universeplayer.ui.screen.queuemanager.QueueManagerScreen
-import com.moriafly.universeplayer.ui.screen.player.SpectrumStylePicker
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -165,9 +171,18 @@ internal fun SettingsScreen(
                 SettingSwitch(R.string.prefer_usb_pcm, preferences.playback.preferUsbPcm) {
                     onPreferences(preferences.copy(playback = preferences.playback.copy(preferUsbPcm = it)))
                 }
-                SettingRow(R.string.replay_gain, stringResource(preferences.playback.replayGain.mode.label)) {
+                val replayGain = preferences.playback.replayGain
+                SettingRow(R.string.replay_gain, stringResource(replayGain.mode.label)) {
                     picker = R.string.replay_gain
                 }
+                SettingRow(R.string.replay_gain_preamp, stringResource(R.string.replay_gain_decibels, replayGain.preampDb)) {
+                    picker = R.string.replay_gain_preamp
+                }
+                SettingSwitch(R.string.replay_gain_prevent_clipping, replayGain.preventClipping) {
+                    onPreferences(preferences.copy(playback = preferences.playback.copy(replayGain = replayGain.copy(preventClipping = it))))
+                }
+                ReplayGainScanRow(viewModel)
+                ReplayGainTagRow(viewModel)
                 SettingRow(R.string.crossfeed, stringResource(preferences.playback.crossfeed.preset.label)) {
                     picker = R.string.crossfeed
                 }
@@ -306,9 +321,31 @@ internal fun SettingsScreen(
         R.string.replay_gain -> ChoiceDialog(picker, dismiss) {
             ReplayGainMode.entries.forEach { mode ->
                 DialogOption(mode.label) {
-                    onPreferences(preferences.copy(playback = preferences.playback.copy(replayGain = preferences.playback.replayGain.copy(mode = mode))))
+                    val playback = preferences.playback
+                    onPreferences(preferences.copy(playback = playback.copy(replayGain = playback.replayGain.copy(mode = mode))))
                     dismiss()
                 }
+            }
+        }
+        R.string.replay_gain_preamp -> ChoiceDialog(picker, dismiss) {
+            item {
+                val decibels = preferences.playback.replayGain.preampDb
+                val label = stringResource(R.string.replay_gain_preamp)
+                val range = ReplayGainSettings.PreampRange
+                GlasmioListRow(stringResource(R.string.replay_gain_decibels, decibels), showDisclosure = false)
+                GlasmioSlider(
+                    value = decibels.toFloat(),
+                    onValueChange = { value ->
+                        val current = viewModel.preferences.value
+                        val playback = current.playback
+                        val updated = playback.replayGain.copy(preampDb = value.roundToInt())
+                        if (updated != playback.replayGain) {
+                            onPreferences(current.copy(playback = playback.copy(replayGain = updated)))
+                        }
+                    },
+                    modifier = Modifier.semantics { contentDescription = label },
+                    valueRange = range.first.toFloat()..range.last.toFloat(),
+                )
             }
         }
         R.string.crossfade_duration -> ChoiceDialog(picker, dismiss) {
@@ -351,6 +388,30 @@ internal fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ReplayGainScanRow(viewModel: PlayerViewModel) {
+    val state by viewModel.replayGainScan.collectAsStateWithLifecycle()
+    val current = state
+    val detail = when (current) {
+        ReplayGainScanState.Idle -> stringResource(R.string.replay_gain_scan_local)
+        is ReplayGainScanState.Running -> stringResource(
+            R.string.audio_preload_count, current.progress.processed, current.progress.total,
+        )
+        is ReplayGainScanState.Complete -> stringResource(
+            R.string.replay_gain_scan_result, current.progress.tracks, current.progress.albums, current.progress.skipped,
+        )
+        ReplayGainScanState.Cancelled -> stringResource(R.string.replay_gain_scan_cancelled)
+        ReplayGainScanState.Failed -> stringResource(R.string.replay_gain_scan_failed)
+    }
+    val running = current is ReplayGainScanState.Running
+    GlasmioListRow(
+        title = stringResource(if (running) R.string.replay_gain_scan_stop else R.string.replay_gain_scan),
+        subtitle = detail,
+        showDisclosure = false,
+        onClick = if (running) viewModel::cancelReplayGainScan else viewModel::startReplayGainScan,
+    )
 }
 
 @Composable

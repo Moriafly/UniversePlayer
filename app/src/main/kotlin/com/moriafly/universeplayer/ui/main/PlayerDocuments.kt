@@ -23,6 +23,8 @@ import com.moriafly.universeplayer.data.library.CoverEdit
 import com.moriafly.universeplayer.data.library.playlistFilename
 import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerViewModel
 import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsViewModel
+import com.moriafly.universeplayer.ui.screen.settings.ReplayGainTagAccess
+import com.moriafly.universeplayer.ui.screen.settings.ReplayGainTagGrant
 import com.moriafly.universeplayer.ui.screen.tracktags.TagAccessRequest
 import java.time.LocalDate
 import java.util.UUID
@@ -72,7 +74,6 @@ internal class PlayerDocuments(
     }
 
     private val openEqualizerLauncher = activity.registerForActivityResult(LocalDocument()) { uri -> uri?.let(equalizerViewModel::importEqualizer) }
-
     private val openImpulseLauncher = activity.registerForActivityResult(LocalDocument()) { uri ->
         uri?.let(equalizerViewModel::importImpulse)
     }
@@ -120,6 +121,22 @@ internal class PlayerDocuments(
     ) { uri -> playerViewModel.onTagDocumentAccessResult(uri) }
     private var tagDocument: Uri? = null
 
+    private val allowReplayGainMedia = activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        playerViewModel.replayGainTags.onGrant(
+            if (it.resultCode == Activity.RESULT_OK) ReplayGainTagGrant.Media else ReplayGainTagGrant.Denied,
+        )
+    }
+    private val allowReplayGainFolder = activity.registerForActivityResult(
+        object : ActivityResultContracts.OpenDocumentTree() {
+            override fun createIntent(context: Context, input: Uri?): Intent =
+                super.createIntent(context, input)
+                    .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        },
+    ) { uri ->
+        playerViewModel.replayGainTags.onGrant(uri?.let { ReplayGainTagGrant.Folder(it) } ?: ReplayGainTagGrant.Denied)
+    }
+
     private val openTagCoverLauncher = activity.registerForActivityResult(LocalDocument()) { uri ->
         if (uri != null) playerViewModel.changeTagCover(CoverEdit.Replace(uri))
     }
@@ -150,6 +167,9 @@ internal class PlayerDocuments(
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     playerViewModel.tagAccessRequests.collect(::requestTagAccess)
+                }
+                launch {
+                    playerViewModel.replayGainTags.accessRequests.collect(::requestReplayGainAccess)
                 }
                 launch {
                     lyricsViewModel.lyricsExportRequests.collect { request ->
@@ -195,6 +215,17 @@ internal class PlayerDocuments(
             }
         } catch (_: ActivityNotFoundException) {
             playerViewModel.tagAccessFailed()
+        }
+    }
+
+    private fun requestReplayGainAccess(request: ReplayGainTagAccess) {
+        try {
+            when (request) {
+                is ReplayGainTagAccess.Media -> allowReplayGainMedia.launch(IntentSenderRequest.Builder(request.sender).build())
+                is ReplayGainTagAccess.Folder -> allowReplayGainFolder.launch(request.initialUri)
+            }
+        } catch (_: ActivityNotFoundException) {
+            playerViewModel.replayGainTags.onGrant(ReplayGainTagGrant.Denied)
         }
     }
 
@@ -264,7 +295,7 @@ internal class PlayerDocuments(
     }
 }
 
-private class LocalDocument : ActivityResultContracts.OpenDocument() {
+internal class LocalDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
 }

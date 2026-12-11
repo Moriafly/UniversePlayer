@@ -38,6 +38,7 @@ internal class LibraryActions(
     val playlist: (Song) -> Unit,
     val details: (Song) -> Unit,
     val editTags: (Song) -> Unit,
+    val analyze: (Song) -> Unit,
 )
 
 internal fun sortLibrary(songs: List<Song>, sort: SongSort, descending: Boolean): List<Song> {
@@ -81,7 +82,7 @@ internal fun LazyListScope.songItems(
         SongRow(song, { actions.play(songs, index, false) }, song.id == currentId) {
             val extraQueueActions = listOfNotNull(actions.playInNewQueue, actions.addToSavedQueue).size
             OptionsMenu(
-                itemCount = 7 + extraQueueActions + (if (remove == null) 0 else 1) +
+                itemCount = 8 + extraQueueActions + (if (remove == null) 0 else 1) +
                     (if (move != null && index > 0) 1 else 0) + (if (move != null && index < songs.lastIndex) 1 else 0),
                 plainAnchor = true,
             ) { close ->
@@ -100,6 +101,7 @@ internal fun LazyListScope.songItems(
                 if (move != null && index < songs.lastIndex) MenuAction(R.string.move_down, close) { move(song, 1) }
                 if (remove != null) MenuAction(R.string.remove_from_playlist, close) { remove(song) }
                 MenuAction(R.string.edit_tags, close) { actions.editTags(song) }
+                MenuAction(R.string.analyze_audio_track, close) { actions.analyze(song) }
                 MenuAction(R.string.details, close) { actions.details(song) }
             }
         }

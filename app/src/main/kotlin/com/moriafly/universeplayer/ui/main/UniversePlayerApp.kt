@@ -92,6 +92,8 @@ import com.moriafly.universeplayer.ui.screen.settings.BackupRestorePreview
 import com.moriafly.universeplayer.ui.screen.settings.SettingsScreen
 import com.moriafly.universeplayer.ui.screen.settings.playlistSyncSummary
 import com.moriafly.universeplayer.ui.screen.smartplaylist.SmartPlaylistEditorScreen
+import com.moriafly.universeplayer.ui.screen.settings.ReplayGainTagConfirmation
+import com.moriafly.universeplayer.ui.screen.trackanalysis.TrackAnalysisSheet
 import com.moriafly.universeplayer.ui.screen.tracktags.TrackTagEditorScreen
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
@@ -222,6 +224,9 @@ internal fun UniversePlayerApp(
                     onDismiss = viewModel::closeTagEditor,
                 )
             }
+            val analyzedTrack by viewModel.analyzedTrack.collectAsStateWithLifecycle()
+            analyzedTrack?.let { TrackAnalysisSheet(it, viewModel, onDismiss = viewModel::closeTrackAnalysis) }
+            ReplayGainTagConfirmation(viewModel.replayGainTags)
         }
     }
 
@@ -274,6 +279,7 @@ private fun LibraryApp(
         playlist = { selectingPlaylist = it },
         details = { details = it },
         editTags = viewModel::editTags,
+        analyze = viewModel::openTrackAnalysis,
     )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
