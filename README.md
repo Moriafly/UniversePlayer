@@ -43,3 +43,5 @@ AI 火了这一年，有些播放器上来就喊音质吊打一切。
 Apple 的 SF Pro 标准许可禁止将字体嵌入软件，因此播放界面使用 Android 系统字体。[Apple 字体许可](https://developer.apple.com/fonts/)
 
 本软件遵守所使用的各项开源软件许可证。具体依赖可参考 [Gradle 依赖配置](gradle/libs.versions.toml) 和 [Rust 依赖配置](rust/player-core/Cargo.toml)。
+
+我们会尽力避免违反开源许可证或侵犯他人权利。如果发现本项目存在此类问题，请立即在本仓库提交 Issue。我们会尽快改正，并严厉批评我们的 AI 系统。[提交 Issue](https://github.com/Moriafly/UniversePlayer/issues)
