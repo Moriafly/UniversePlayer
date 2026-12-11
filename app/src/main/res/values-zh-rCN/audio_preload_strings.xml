@@ -1,0 +1,16 @@
+<resources>
+    <string name="audio_preload_title">音频预分析</string>
+    <string name="audio_preload_description">在本地保存波形和响度测量结果</string>
+    <string name="audio_preload_automatic">扫描后自动分析音频</string>
+    <string name="audio_preload_idle">等待分析</string>
+    <string name="audio_preload_running">正在分析资料库</string>
+    <string name="audio_preload_complete">分析完成</string>
+    <string name="audio_preload_cancelled">已停止分析</string>
+    <string name="audio_preload_stopping">正在停止分析…</string>
+    <string name="audio_preload_failed">无法读取资料库</string>
+    <string name="audio_preload_result">已分析 %1$d 首，复用 %2$d 首，失败 %3$d 首</string>
+    <string name="audio_preload_count">%1$d / %2$d</string>
+    <string name="audio_preload_stop">停止分析</string>
+    <string name="audio_preload_continue">继续分析</string>
+    <string name="audio_preload_start">分析整个资料库</string>
+</resources>

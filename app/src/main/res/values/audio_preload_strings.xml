@@ -1,0 +1,16 @@
+<resources>
+    <string name="audio_preload_title">Audio Preanalysis</string>
+    <string name="audio_preload_description">Cache waveforms and loudness measurements locally</string>
+    <string name="audio_preload_automatic">Analyze Audio After Scanning</string>
+    <string name="audio_preload_idle">Ready to Analyze</string>
+    <string name="audio_preload_running">Analyzing Library</string>
+    <string name="audio_preload_complete">Analysis Complete</string>
+    <string name="audio_preload_cancelled">Analysis Stopped</string>
+    <string name="audio_preload_stopping">Stopping Analysis…</string>
+    <string name="audio_preload_failed">Couldn’t Read the Library</string>
+    <string name="audio_preload_result">%1$d analyzed, %2$d cached, %3$d failed</string>
+    <string name="audio_preload_count">%1$d / %2$d</string>
+    <string name="audio_preload_stop">Stop Analysis</string>
+    <string name="audio_preload_continue">Continue Analysis</string>
+    <string name="audio_preload_start">Analyze Entire Library</string>
+</resources>
