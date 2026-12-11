@@ -11,6 +11,8 @@ import com.moriafly.universeplayer.ui.component.library.CollectionLink
 import com.moriafly.universeplayer.ui.component.library.CollectionLinksPage
 import com.moriafly.universeplayer.ui.component.library.LibraryActions
 import com.moriafly.universeplayer.ui.component.library.SongCollectionPage
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import java.util.UUID
 
 @Composable
@@ -22,6 +24,7 @@ internal fun AlbumScreen(
     bottomPadding: Dp,
     onBack: () -> Unit,
     selection: String,
+    onOpenRipLogs: (UUID) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val albums = remember(songs) { songs.filter { it.albumId != null }.groupBy { it.albumId.toString() } }
@@ -33,6 +36,13 @@ internal fun AlbumScreen(
             albums[selection].orEmpty().sortedWith(compareBy(Song::discNumber, Song::trackNumber, Song::title))
         }
         val title = tracks.firstOrNull()?.album ?: stringResource(R.string.albums)
-        SongCollectionPage(title, tracks, currentId, actions, listState, bottomPadding, onBack, showArtwork = true)
+        SongCollectionPage(title, tracks, currentId, actions, listState, bottomPadding, onBack, showArtwork = true) {
+            val albumId = tracks.firstOrNull()?.albumId
+            if (albumId != null) {
+                GlasmioIconButton(onClick = { onOpenRipLogs(albumId) }) {
+                    SfIcon("doc.text", stringResource(R.string.rip_logs))
+                }
+            }
+        }
     }
 }

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rip_logs">抓轨日志</string>
+    <string name="rip_log_attach">添加抓轨日志</string>
+    <string name="rip_log_empty">可随专辑文件一起导入日志，也可在这里添加</string>
+    <string name="rip_log_importing">正在导入抓轨日志…</string>
+    <string name="rip_log_invalid">请选择 Exact Audio Copy 或 XLD 抓轨日志</string>
+    <string name="rip_log_read_failed">无法读取抓轨日志</string>
+    <string name="rip_log_show_report">查看抓轨报告</string>
+    <string name="rip_log_show_raw">查看原始日志</string>
+    <string name="rip_log_copy">复制原始日志</string>
+    <string name="rip_log_extraction">日志记录的抓轨结果</string>
+    <string name="rip_log_errors">日志记录了错误</string>
+    <string name="rip_log_no_errors">日志未报告错误</string>
+    <string name="rip_log_no_status">未记录结果</string>
+    <string name="rip_log_accurate_rip">日志记录的 AccurateRip 结果</string>
+    <string name="rip_log_accuracy_match">日志记录为匹配</string>
+    <string name="rip_log_accuracy_mismatch">日志记录为未匹配</string>
+    <string name="rip_log_drive_settings">光驱设置</string>
+    <string name="rip_log_version">工具版本</string>
+    <string name="rip_log_drive">光驱</string>
+    <string name="rip_log_read_mode">读取模式</string>
+    <string name="rip_log_read_offset">读取偏移校正</string>
+    <string name="rip_log_accurate_stream">Accurate Stream</string>
+    <string name="rip_log_cache">规避音频缓存</string>
+    <string name="rip_log_c2">C2 错误指针</string>
+    <string name="rip_log_range">选定范围</string>
+    <string name="rip_log_track">第 %1$d 轨</string>
+    <string name="rip_log_file">文件名</string>
+    <string name="rip_log_track_quality">音轨质量</string>
+    <string name="rip_log_test_crc">测试 CRC</string>
+    <string name="rip_log_copy_crc">复制 CRC</string>
+    <string name="rip_log_crc_comparison">日志中的 CRC 比对</string>
+    <string name="rip_log_crc_agrees">测试和复制的 CRC 一致</string>
+    <string name="rip_log_crc_differs">测试和复制的 CRC 不一致</string>
+    <string name="rip_log_confidence">日志记录的置信数</string>
+</resources>

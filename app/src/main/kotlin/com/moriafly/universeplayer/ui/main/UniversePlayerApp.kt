@@ -288,7 +288,7 @@ private fun LibraryApp(
             if (current == null) navigation.expand()
         }
         BackHandler(collection != null) {
-            collection = collection?.substringBefore(':')?.takeIf { it != collection }
+            collection = parentLibraryCollection(collection)
         }
 
         val selectTab: (Destination) -> Unit = {

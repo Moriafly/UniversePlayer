@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rip_logs">Rip Logs</string>
+    <string name="rip_log_attach">Attach rip log</string>
+    <string name="rip_log_empty">Import a log with the album or attach one here</string>
+    <string name="rip_log_importing">Importing rip log…</string>
+    <string name="rip_log_invalid">Choose an Exact Audio Copy or XLD extraction log</string>
+    <string name="rip_log_read_failed">Unable to read the rip log</string>
+    <string name="rip_log_show_report">Show extraction report</string>
+    <string name="rip_log_show_raw">Show original log</string>
+    <string name="rip_log_copy">Copy original log</string>
+    <string name="rip_log_eac" translatable="false">Exact Audio Copy</string>
+    <string name="rip_log_xld" translatable="false">XLD</string>
+    <string name="rip_log_extraction">Reported extraction result</string>
+    <string name="rip_log_errors">Errors reported in the log</string>
+    <string name="rip_log_no_errors">No errors reported in the log</string>
+    <string name="rip_log_no_status">No result recorded</string>
+    <string name="rip_log_accurate_rip">Logged AccurateRip result</string>
+    <string name="rip_log_accuracy_match">Match reported</string>
+    <string name="rip_log_accuracy_mismatch">Match failed</string>
+    <string name="rip_log_drive_settings">Drive settings</string>
+    <string name="rip_log_version">Tool version</string>
+    <string name="rip_log_drive">Drive</string>
+    <string name="rip_log_read_mode">Read mode</string>
+    <string name="rip_log_read_offset">Read offset correction</string>
+    <string name="rip_log_accurate_stream">Accurate stream</string>
+    <string name="rip_log_cache">Defeat audio cache</string>
+    <string name="rip_log_c2">C2 pointers</string>
+    <string name="rip_log_range">Selected range</string>
+    <string name="rip_log_track">Track %1$d</string>
+    <string name="rip_log_file">File name</string>
+    <string name="rip_log_track_quality">Track quality</string>
+    <string name="rip_log_test_crc">Test CRC</string>
+    <string name="rip_log_copy_crc">Copy CRC</string>
+    <string name="rip_log_crc_comparison">Logged CRC comparison</string>
+    <string name="rip_log_crc_agrees">Test and copy CRCs agree</string>
+    <string name="rip_log_crc_differs">Test and copy CRCs differ</string>
+    <string name="rip_log_confidence">Recorded confidence</string>
+</resources>
