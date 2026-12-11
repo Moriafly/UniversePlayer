@@ -46,6 +46,13 @@ import com.moriafly.universeplayer.data.playback.readPlaybackRate
 import com.moriafly.universeplayer.data.settings.LibraryPreferences
 import com.moriafly.universeplayer.data.settings.PlayerBackgroundMode
 import com.moriafly.universeplayer.data.settings.SongSort
+import com.moriafly.universeplayer.data.settings.SpectrumColor
+import com.moriafly.universeplayer.data.settings.SpectrumColorKey
+import com.moriafly.universeplayer.data.settings.SpectrumStyle
+import com.moriafly.universeplayer.data.settings.SpectrumStyleKey
+import com.moriafly.universeplayer.data.settings.WaveformHeight
+import com.moriafly.universeplayer.data.settings.WaveformHeightKey
+import com.moriafly.universeplayer.data.settings.WaveformProgressKey
 import com.moriafly.universeplayer.data.settings.ThemeMode
 import com.moriafly.universeplayer.data.settings.playerBackgroundSpeeds
 import com.moriafly.universeplayer.playback.PlaybackRate
@@ -117,6 +124,13 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
             } ?: PlayerBackgroundMode.WHILE_PLAYING,
             playerBackgroundSpeed = settings.getInt("player_background_speed", 100)
                 .takeIf { it in playerBackgroundSpeeds } ?: 100,
+            waveformProgress = settings.getBoolean(WaveformProgressKey, false),
+            waveformHeight = WaveformHeight.entries.firstOrNull { it.name == settings.getString(WaveformHeightKey, null) }
+                ?: WaveformHeight.TALL,
+            spectrumStyle = SpectrumStyle.entries.firstOrNull { it.name == settings.getString(SpectrumStyleKey, null) }
+                ?: SpectrumStyle.OFF,
+            spectrumColor = SpectrumColor.entries.firstOrNull { it.name == settings.getString(SpectrumColorKey, null) }
+                ?: SpectrumColor.WHITE,
         ),
     )
     val preferences = mutablePreferences.asStateFlow()
@@ -514,6 +528,10 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
             .putString("theme", value.theme.name)
             .putString("player_background", value.playerBackground.name)
             .putInt("player_background_speed", value.playerBackgroundSpeed)
+            .putBoolean(WaveformProgressKey, value.waveformProgress)
+            .putString(WaveformHeightKey, value.waveformHeight.name)
+            .putString(SpectrumStyleKey, value.spectrumStyle.name)
+            .putString(SpectrumColorKey, value.spectrumColor.name)
             .putString("sort", value.sort.name)
             .putBoolean("descending", value.descending)
             .putInt("lyric_size", value.lyricSize)

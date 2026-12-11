@@ -413,4 +413,17 @@
         <item quantity="one">%d star</item>
         <item quantity="other">%d stars</item>
     </plurals>
+    <string name="waveform_progress">Waveform progress bar</string>
+    <string name="waveform_height">Waveform height</string>
+    <string name="waveform_height_short">Short</string>
+    <string name="waveform_height_medium">Medium</string>
+    <string name="waveform_height_tall">Tall</string>
+    <string name="spectrum_style">Live spectrum</string>
+    <string name="spectrum_off">Off</string>
+    <string name="spectrum_bars">Bars</string>
+    <string name="spectrum_line">Line</string>
+    <string name="spectrum_dots">Circular dots</string>
+    <string name="spectrum_color">Spectrum color</string>
+    <string name="spectrum_color_white">White</string>
+    <string name="spectrum_color_artwork">Artwork color</string>
 </resources>

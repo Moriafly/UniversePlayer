@@ -400,4 +400,17 @@
     <plurals name="song_rating_stars">
         <item quantity="other">%d 星</item>
     </plurals>
+    <string name="waveform_progress">波形进度条</string>
+    <string name="waveform_height">波形高度</string>
+    <string name="waveform_height_short">低</string>
+    <string name="waveform_height_medium">中</string>
+    <string name="waveform_height_tall">高</string>
+    <string name="spectrum_style">实时频谱</string>
+    <string name="spectrum_off">关闭</string>
+    <string name="spectrum_bars">柱状</string>
+    <string name="spectrum_line">折线</string>
+    <string name="spectrum_dots">环形圆点</string>
+    <string name="spectrum_color">频谱颜色</string>
+    <string name="spectrum_color_white">白色</string>
+    <string name="spectrum_color_artwork">封面取色</string>
 </resources>

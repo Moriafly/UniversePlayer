@@ -97,6 +97,8 @@ internal class PlaybackService : Service() {
     val state get() = player.state
 
     private lateinit var mediaSession: MediaSession
+    val spectrumLevels get() = player.spectrumLevels
+
     private val mutableQueue = MutableStateFlow(PlaybackQueue())
     val queue = mutableQueue.asStateFlow()
     private val mutableQueueCatalog = MutableStateFlow(PlaybackQueueCatalog())

@@ -6,6 +6,29 @@ import com.moriafly.universeplayer.data.lyrics.DEFAULT_LYRIC_SIZE
 import com.moriafly.universeplayer.data.lyrics.LyricsDisplayPreferences
 import com.moriafly.universeplayer.data.playback.PlaybackPreferences
 
+internal const val WaveformProgressKey = "waveform_progress"
+internal const val WaveformHeightKey = "waveform_height"
+internal const val SpectrumStyleKey = "spectrum_style"
+internal const val SpectrumColorKey = "spectrum_color"
+
+internal enum class SpectrumStyle(@StringRes val label: Int) {
+    OFF(R.string.spectrum_off),
+    BARS(R.string.spectrum_bars),
+    LINE(R.string.spectrum_line),
+    DOTS(R.string.spectrum_dots),
+}
+
+internal enum class SpectrumColor(@StringRes val label: Int) {
+    WHITE(R.string.spectrum_color_white),
+    ARTWORK(R.string.spectrum_color_artwork),
+}
+
+internal enum class WaveformHeight(@StringRes val label: Int, val scale: Float) {
+    SHORT(R.string.waveform_height_short, 0.5f),
+    MEDIUM(R.string.waveform_height_medium, 0.75f),
+    TALL(R.string.waveform_height_tall, 1f),
+}
+
 internal enum class ThemeMode(@StringRes val label: Int) {
     SYSTEM(R.string.theme_system),
     LIGHT(R.string.theme_light),
@@ -41,4 +64,8 @@ internal data class LibraryPreferences(
     val lyricsDisplay: LyricsDisplayPreferences = LyricsDisplayPreferences(),
     val playerBackground: PlayerBackgroundMode = PlayerBackgroundMode.WHILE_PLAYING,
     val playerBackgroundSpeed: Int = 100,
+    val waveformProgress: Boolean = false,
+    val waveformHeight: WaveformHeight = WaveformHeight.TALL,
+    val spectrumStyle: SpectrumStyle = SpectrumStyle.OFF,
+    val spectrumColor: SpectrumColor = SpectrumColor.WHITE,
 )
