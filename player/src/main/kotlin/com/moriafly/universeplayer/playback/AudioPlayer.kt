@@ -62,6 +62,8 @@ class AudioPlayer(
         )
     )
     val state = mutableState.asStateFlow()
+    private val spectrum = PcmSpectrum(scope) { state.value.phase == PlaybackPhase.PLAYING }
+    val spectrumLevels = spectrum.levels
     @Volatile private var equalizerProfile = EqualizerProfile()
     @Volatile private var convolutionSettings = ConvolutionSettings()
     @Volatile private var crossfeedSettings = CrossfeedSettings()
@@ -285,6 +287,7 @@ class AudioPlayer(
 
     private fun updatePlayRequest(active: Session, request: PlayRequest) {
         if (!active.setPlayRequest(request)) return
+        if (request != PlayRequest.PLAY) spectrum.invalidate()
         val phase = when (request) {
             PlayRequest.PLAY -> PlaybackPhase.PREPARING
             PlayRequest.PAUSE -> PlaybackPhase.PAUSED
@@ -336,6 +339,7 @@ class AudioPlayer(
         if (closed) return
         closed = true
         cancelSession()
+        spectrum.close()
         context.unregisterReceiver(routeReceiver)
         scope.cancel()
     }
@@ -345,6 +349,7 @@ class AudioPlayer(
         session = null
         playbackJob?.cancel()
         playbackJob = null
+        spectrum.invalidate()
         active?.cancelInputs()
         abandonFocus()
     }
@@ -355,6 +360,7 @@ class AudioPlayer(
         failure: PlaybackFailure? = null,
     ) {
         val previous = mutableState.value
+        if (phase == PlaybackPhase.ENDED || phase == PlaybackPhase.FAILED) spectrum.invalidate()
         val retainMix = phase == PlaybackPhase.PLAYING || phase == PlaybackPhase.PAUSED
         mutableState.value = previous.copy(
             phase = phase,
@@ -576,6 +582,7 @@ class AudioPlayer(
         val equalizer = pcmFormat?.let(::PcmEqualizer)
         val crossfeed = PcmCrossfeed.forOutput(output.format, crossfeedSettings)
         val pcmOutput = output as? PcmOutput
+        var spectrumCapture: PcmSpectrumCapture? = null
         var buffer: ByteBuffer? = null
         var bufferInput: PlaybackInput? = null
         var playing = false
@@ -673,9 +680,18 @@ class AudioPlayer(
             }
             when {
                 pending != null -> {
+                    val listening = pcmFormat != null && spectrum.hasListeners
+                    val generation = if (listening) spectrum.currentGeneration else 0
                     val start = pending.position()
                     val written = playbackStep(outputFailure) { output.write(pending) }
-                    if (written == 0) delay(5)
+                    if (written == 0) {
+                        delay(5)
+                    } else if (listening && pcmFormat != null) {
+                        val capture = spectrumCapture ?: spectrum.capture(pcmFormat).also { spectrumCapture = it }
+                        capture.write(pending, start, written, generation)
+                    } else {
+                        spectrumCapture = null
+                    }
                     if (!pending.hasRemaining()) {
                         bufferInput?.recycle(pending)
                         buffer = null

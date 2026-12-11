@@ -31,6 +31,84 @@ import kotlin.math.sin
 @RunWith(AndroidJUnit4::class)
 class AudioPlayerTest {
     @Test
+    fun appliesCrossfeedOnLivePcmAndKeepsItAcrossSeek() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("crossfeed-output", ".wav", context.cacheDir)
+        val pcm = ByteBuffer.allocate(7 * 48_000 * 2 * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(7 * 48_000) { frame ->
+            val sample = (16_384 * sin(2 * PI * 46.875 * frame / 48_000)).roundToInt().toShort()
+            pcm.putShort(sample).putShort((-sample).toShort())
+        }
+        file.writeBytes(pcmWav(pcm.array()))
+        val player = withContext(Dispatchers.Main) {
+            AudioPlayer(context).apply {
+                setUsesAudioFocus(false)
+                load(Uri.fromFile(file))
+                play()
+            }
+        }
+        try {
+            val original = withTimeout(3_000) { player.spectrumLevels.first { it != null } }!!.max()
+            withContext(Dispatchers.Main) { player.setCrossfeed(CrossfeedSettings(CrossfeedPreset.STRONG, mixPercent = 75)) }
+            val processed = player.spectrumAfterAudioSettles()
+            assertEquals(8.1, (original - processed) * 66.0, 0.5)
+            withContext(Dispatchers.Main) { player.seekTo(1_000L) }
+            val afterSeek = withTimeout(3_000) { player.spectrumLevels.first { it != null } }!!.max()
+            assertEquals(processed, afterSeek, 0.009f)
+            withContext(Dispatchers.Main) { player.setCrossfeed(CrossfeedSettings()) }
+            val restored = player.spectrumAfterAudioSettles()
+            assertEquals(original, restored, 0.003f)
+        } finally {
+            withContext(Dispatchers.Main) { player.close() }
+            file.delete()
+        }
+    }
+
+    @Test
+    fun appliesMeasuredGainDuringPlaybackAndKeepsItAcrossSeek() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("replay-gain-output", ".wav", context.cacheDir)
+        val frames = 4 * 48_000
+        val pcm = ByteBuffer.allocate(frames * 2 * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(frames) { frame ->
+            val sample = (16_384 * sin(2 * PI * 375 * frame / 48_000)).roundToInt().toShort()
+            pcm.putShort(sample).putShort(sample)
+        }
+        file.writeBytes(pcmWav(pcm.array()))
+        val player = withContext(Dispatchers.Main) {
+            AudioPlayer(context).apply {
+                setUsesAudioFocus(false)
+                setReplayGain(ReplayGainSettings(mode = ReplayGainMode.TRACK, preampDb = 3))
+                load(Uri.fromFile(file))
+                play()
+            }
+        }
+        try {
+            val original = withTimeout(3_000) { player.spectrumLevels.first { it != null } }!!.max()
+            withContext(Dispatchers.Main) {
+                player.setMeasuredReplayGain(MeasuredReplayGain(track = ReplayGainAdjustment(-12.0)))
+            }
+            val normalized = player.spectrumAfterAudioSettles()
+            assertEquals(9.0, (original - normalized) * 66.0, 0.2)
+            withContext(Dispatchers.Main) {
+                player.seekTo(1_000L)
+            }
+            val afterSeek = withTimeout(3_000) { player.spectrumLevels.first { it != null } }!!.max()
+            assertEquals(normalized, afterSeek, 0.003f)
+        } finally {
+            withContext(Dispatchers.Main) { player.close() }
+            file.delete()
+        }
+    }
+
+    private suspend fun AudioPlayer.spectrumAfterAudioSettles(): Float = withTimeout(3_000) {
+        // A spectrum window can still include PCM captured before a live settings change.
+        val afterTransition = state.value.renderedAudioMillis + 300L
+        state.first { it.renderedAudioMillis >= afterTransition }
+        checkNotNull(spectrumLevels.first { it != null }).max()
+    }
+
+    @Test
     fun adjacentRangesTransitionOnTheSameOutputAndStopAtTheSecondBoundary() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("adjacent-tracks", ".wav", context.cacheDir)
