@@ -9,7 +9,6 @@ activity = "1.12.2"
 lifecycle = "2.11.0"
 mediarouter = "1.9.0"
 coroutines = "1.11.0"
-salt-ui = "3.1.0"
 room = "2.8.5"
 taglib = "1.0.6"
 androidx-test-runner = "1.7.0"
@@ -24,8 +23,6 @@ lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", versi
 lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-mediarouter = { module = "androidx.mediarouter:mediarouter", version.ref = "mediarouter" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
-salt-ui = { module = "io.github.moriafly:salt-ui", version.ref = "salt-ui" }
-glasmio-glass = { module = "io.github.neoruaa.glasmio:glasmio-glass", version.ref = "glasmio" }
 glasmio-scaffold = { module = "io.github.neoruaa.glasmio:glasmio-scaffold", version.ref = "glasmio" }
 glasmio-preference = { module = "io.github.neoruaa.glasmio:glasmio-preference", version.ref = "glasmio" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
