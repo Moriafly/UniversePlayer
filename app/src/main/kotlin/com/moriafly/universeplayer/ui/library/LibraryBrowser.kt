@@ -35,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -377,7 +376,7 @@ private fun LazyListScope.recentlyAdded(songs: List<Song>, landscape: Boolean, o
 
 @Composable
 private fun RecentSongCard(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)) {
+    Column(modifier.clickable(role = Role.Button, onClick = onClick)) {
         Cover(song, Modifier.fillMaxWidth().aspectRatio(1f), pixels = 480)
         PlayerText(
             text = song.title,
