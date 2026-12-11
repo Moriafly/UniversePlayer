@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.entity.Playlist
+import com.moriafly.universeplayer.data.entity.PlaylistSyncLink
 import com.moriafly.universeplayer.data.entity.TrackUserState
 import com.moriafly.universeplayer.data.metadata.AlbumTags
 import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
@@ -209,6 +210,44 @@ class MusicLibraryRepositoryTest {
         assertEquals(id, library.indexTrack(media, aliases, preferredUri = media.audioUri, keepSyncedLyrics = true))
         assertEquals(media.audioUri, library.observeSongs().first().single().uri)
         assertEquals("[00:01]Folder sidecar", library.getTrack(id)?.synchronizedLyrics)
+    }
+
+    @Test
+    fun playlistSyncChecksForConcurrentChangesAndRetainsDeletedPlaylistHistory() = runBlocking {
+        val first = library.indexTrack(metadata("sync-first.flac"))
+        val second = library.indexTrack(metadata("sync-second.flac"))
+        val playlist = Playlist(UUID.randomUUID(), "Local order")
+        library.createPlaylist(playlist, listOf(first, second))
+        val original = library.getPlaylistsWithEntries().single()
+        val link = PlaylistSyncLink(
+            folderUri = "content://folder/tree/primary:Playlists",
+            relativePath = "Local order.m3u8",
+            documentId = "primary:Playlists/Local order.m3u8",
+            playlistId = playlist.id,
+            localRevision = original.revision,
+            fileRevision = "original-file-revision",
+        )
+        library.savePlaylistSyncLink(link, previous = null)
+        library.movePlaylistEntry(playlist.id, first, offset = 1)
+        val reordered = library.getPlaylistsWithEntries().single()
+        val incoming = PlaylistContents(playlist.copy(name = "Folder edit"), listOf(second))
+        val moved = link.copy(
+            relativePath = "Folder edit.m3u8",
+            documentId = "primary:Playlists/Folder edit.m3u8",
+            localRevision = incoming.revision,
+            fileRevision = "new-file-revision",
+        )
+        assertFalse(library.applyPlaylistFromSync(original, incoming, moved, link))
+        assertEquals(listOf(second, first), library.getPlaylistsWithEntries().single().trackIds)
+        assertEquals(listOf(link), library.getPlaylistSyncLinks(link.folderUri))
+
+        assertTrue(library.applyPlaylistFromSync(reordered, incoming, moved, link))
+        assertEquals(incoming, library.getPlaylistsWithEntries().single())
+        assertEquals(listOf(moved), library.getPlaylistSyncLinks(link.folderUri))
+        library.deletePlaylist(playlist.id)
+        assertTrue(library.getPlaylistsWithEntries().isEmpty())
+        assertEquals(listOf(moved), library.getPlaylistSyncLinks(link.folderUri))
+        assertEquals(setOf(first, second), library.observeSongs().first().map { it.id }.toSet())
     }
 
     @Test

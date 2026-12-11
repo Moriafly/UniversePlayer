@@ -21,6 +21,7 @@ import com.moriafly.universeplayer.data.entity.TrackTag
 import com.moriafly.universeplayer.data.entity.TrackUserState
 import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.PlaylistEntry
+import com.moriafly.universeplayer.data.entity.PlaylistSyncLink
 import com.moriafly.universeplayer.data.library.MusicLibraryDao
 import com.moriafly.universeplayer.data.playback.RecentAudioDao
 
@@ -42,11 +43,13 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
         TrackRedirect::class,
         Playlist::class,
         PlaylistEntry::class,
+        PlaylistSyncLink::class,
     ],
-    version = 3,
+    version = 4,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
     ],
     exportSchema = true,
 )

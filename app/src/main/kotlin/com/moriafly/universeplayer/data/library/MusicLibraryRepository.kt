@@ -8,6 +8,7 @@ import com.moriafly.universeplayer.data.entity.AudioFile
 import com.moriafly.universeplayer.data.entity.AudioFileAlias
 import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.PlaylistEntry
+import com.moriafly.universeplayer.data.entity.PlaylistSyncLink
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
@@ -64,6 +65,51 @@ internal class MusicLibraryRepository(
     }
 
     suspend fun getPlaylistEntries(id: UUID) = dao.getPlaylistEntries(id)
+
+    suspend fun getPlaylistsWithEntries(): List<PlaylistContents> = database.withTransaction {
+        val entries = dao.getAllPlaylistEntries().groupBy(PlaylistEntry::playlistId)
+        dao.getManualPlaylists().map { playlist ->
+            PlaylistContents(playlist, entries[playlist.id].orEmpty().map(PlaylistEntry::trackId))
+        }
+    }
+
+    suspend fun getPlaylistSyncLinks(folderUri: String) = dao.getPlaylistSyncLinks(folderUri)
+
+    suspend fun savePlaylistSyncLink(link: PlaylistSyncLink, previous: PlaylistSyncLink?) = database.withTransaction {
+        storeSyncLink(link, previous)
+    }
+
+    suspend fun applyPlaylistFromSync(
+        expected: PlaylistContents?,
+        incoming: PlaylistContents,
+        link: PlaylistSyncLink,
+        previous: PlaylistSyncLink?,
+    ): Boolean = database.withTransaction {
+        if (expected != null) {
+            val id = expected.playlist.id
+            val current = dao.getPlaylist(id) ?: return@withTransaction false
+            val tracks = dao.getPlaylistEntries(id).map(PlaylistEntry::trackId)
+            if (PlaylistContents(current, tracks) != expected) {
+                return@withTransaction false
+            }
+        }
+        val id = incoming.playlist.id
+        if (expected?.playlist?.id != id && dao.getPlaylist(id) != null) {
+            return@withTransaction false
+        }
+        dao.savePlaylist(incoming.playlist)
+        dao.removeAllPlaylistEntries(id)
+        insertPlaylistTracks(id, incoming.trackIds)
+        storeSyncLink(link, previous)
+        true
+    }
+
+    private suspend fun storeSyncLink(link: PlaylistSyncLink, previous: PlaylistSyncLink?) {
+        if (previous != null && previous.relativePath != link.relativePath) {
+            dao.removePlaylistSyncLink(previous.folderUri, previous.relativePath)
+        }
+        dao.savePlaylistSyncLink(link)
+    }
 
     suspend fun createPlaylist(playlist: Playlist, trackIds: List<UUID>) = database.withTransaction {
         dao.savePlaylist(playlist)

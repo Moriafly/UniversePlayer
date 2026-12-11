@@ -14,6 +14,7 @@ import com.moriafly.universeplayer.data.entity.AudioFileAlias
 import com.moriafly.universeplayer.data.entity.Genre
 import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.PlaylistEntry
+import com.moriafly.universeplayer.data.entity.PlaylistSyncLink
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
@@ -117,14 +118,32 @@ internal interface MusicLibraryDao {
     @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE, id")
     fun observePlaylists(): Flow<List<Playlist>>
 
+    @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE, id")
+    suspend fun getManualPlaylists(): List<Playlist>
+
     @Query("SELECT * FROM playlists WHERE id = :id")
     suspend fun getPlaylist(id: UUID): Playlist?
 
     @Query("SELECT * FROM playlist_entries ORDER BY position, trackId")
     fun observePlaylistEntries(): Flow<List<PlaylistEntry>>
 
+    @Query("SELECT * FROM playlist_entries ORDER BY position, trackId")
+    suspend fun getAllPlaylistEntries(): List<PlaylistEntry>
+
     @Query("SELECT * FROM playlist_entries WHERE playlistId = :playlistId ORDER BY position, trackId")
     suspend fun getPlaylistEntries(playlistId: UUID): List<PlaylistEntry>
+
+    @Query("DELETE FROM playlist_entries WHERE playlistId = :id")
+    suspend fun removeAllPlaylistEntries(id: UUID)
+
+    @Query("SELECT * FROM playlist_sync_links WHERE folderUri = :folderUri")
+    suspend fun getPlaylistSyncLinks(folderUri: String): List<PlaylistSyncLink>
+
+    @Upsert
+    suspend fun savePlaylistSyncLink(link: PlaylistSyncLink)
+
+    @Query("DELETE FROM playlist_sync_links WHERE folderUri = :folderUri AND relativePath = :path")
+    suspend fun removePlaylistSyncLink(folderUri: String, path: String)
 
     @Upsert
     suspend fun updatePlaylistEntries(entries: List<PlaylistEntry>)
