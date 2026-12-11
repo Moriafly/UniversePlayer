@@ -90,6 +90,7 @@ internal class FfmpegDecoder private constructor(
             cancellation: DecoderCancellation,
             startPositionMillis: Long = 0,
             pcmOutput: DecodedFormat.Pcm? = null,
+            outputSampleRateHz: Int = pcmOutput?.sampleRateHz ?: 0,
         ): FfmpegDecoder {
             val nativeFormat = LongArray(4)
             val file = resolver.openFileDescriptor(uri, "r", cancellation.providerSignal)
@@ -101,7 +102,7 @@ internal class FfmpegDecoder private constructor(
                     passthroughDsd = passthroughDsd,
                     startPositionMillis = startPositionMillis,
                     format = nativeFormat,
-                    outputSampleRateHz = pcmOutput?.sampleRateHz ?: 0,
+                    outputSampleRateHz = outputSampleRateHz,
                     outputChannels = pcmOutput?.channels ?: 0,
                 )
             } catch (error: Exception) {

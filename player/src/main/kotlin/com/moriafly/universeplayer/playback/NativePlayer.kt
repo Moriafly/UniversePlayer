@@ -21,6 +21,10 @@ internal object NativePlayer {
     external fun getDecoderReplayGain(handle: Long, levels: DoubleArray)
     external fun closeDecoder(handle: Long)
 
+    external fun openConvolver(impulse: FloatArray, impulseChannels: Int, channels: Int, sampleRateHz: Int, gain: Float): Long
+    external fun processConvolver(handle: Long, buffer: ByteBuffer, offset: Int, bytes: Int, wetMix: Float): Boolean
+    external fun closeConvolver(handle: Long)
+
     external fun stretchTempo(
         input: ByteBuffer,
         output: ByteBuffer,

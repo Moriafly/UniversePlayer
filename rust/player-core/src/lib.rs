@@ -1,12 +1,13 @@
 #![cfg(target_os = "android")]
 
+mod convolver;
 mod decoder;
 mod usb;
 
 use decoder::Decoder;
 use jni::JNIEnv;
-use jni::objects::{JByteBuffer, JDoubleArray, JIntArray, JLongArray, JObject, JString};
-use jni::sys::{jboolean, jint, jintArray, jlong, jstring};
+use jni::objects::{JByteBuffer, JDoubleArray, JFloatArray, JIntArray, JLongArray, JObject, JString};
+use jni::sys::{jboolean, jfloat, jint, jintArray, jlong, jstring};
 use std::error::Error;
 use std::ffi::{c_double, c_int};
 use std::mem::size_of;
@@ -46,6 +47,69 @@ fn integers(env: &mut JNIEnv, array: &JIntArray) -> Result<Vec<jint>> {
     let mut values = vec![0; env.get_array_length(array)? as usize];
     env.get_int_array_region(array, 0, &mut values)?;
     Ok(values)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openConvolver(
+    env: JNIEnv,
+    _receiver: JObject,
+    impulse: JFloatArray,
+    impulse_channels: jint,
+    channels: jint,
+    sample_rate: jint,
+    gain: jfloat,
+) -> jlong {
+    call(env, |env| {
+        let mut samples = vec![0.0; env.get_array_length(&impulse)? as usize];
+        env.get_float_array_region(&impulse, 0, &mut samples)?;
+        let convolver = convolver::Convolver::new(
+            &samples,
+            impulse_channels.try_into()?,
+            channels.try_into()?,
+            sample_rate.try_into()?,
+            gain,
+        )?;
+        Ok(Box::into_raw(Box::new(convolver)) as jlong)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_processConvolver(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    buffer: JByteBuffer,
+    offset: jint,
+    size: jint,
+    mix: jfloat,
+) -> jboolean {
+    call(env, |env| {
+        let convolver = unsafe { &mut *(handle as *mut convolver::Convolver) };
+        let offset = usize::try_from(offset)?;
+        let size = usize::try_from(size)?;
+        let frame_bytes = convolver.channels() * size_of::<f32>();
+        if offset.checked_add(size).ok_or("Invalid PCM range")?
+            > env.get_direct_buffer_capacity(&buffer)?
+            || size % frame_bytes != 0
+        {
+            return Err("Convolution requires a complete PCM frame range".into());
+        }
+        let data = unsafe { env.get_direct_buffer_address(&buffer)?.add(offset) }.cast::<f32>();
+        if !data.is_aligned() {
+            return Err("Convolution requires aligned 32-bit PCM".into());
+        }
+        let samples = unsafe { slice::from_raw_parts_mut(data, size / size_of::<f32>()) };
+        Ok(convolver.process(samples, mix) as jboolean)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_closeConvolver(
+    _env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+) {
+    drop(unsafe { Box::from_raw(handle as *mut convolver::Convolver) });
 }
 
 #[unsafe(no_mangle)]
