@@ -148,7 +148,6 @@
     <string name="lyric_size">Lyrics text size</string>
     <string name="keep_lyrics_awake">Keep screen on with lyrics</string>
     <string name="details">File details</string>
-    <string name="local_mix">Library mix</string>
     <string name="importing">Indexing music</string>
     <plurals name="song_count">
         <item quantity="one">%1$d track</item>

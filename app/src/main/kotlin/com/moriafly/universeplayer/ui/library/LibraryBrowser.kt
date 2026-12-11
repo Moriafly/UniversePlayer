@@ -252,17 +252,6 @@ internal fun LibraryBrowser(
                         } else {
                             val recent = songs.sortedByDescending(Song::addedAtEpochMillis).take(10)
                             item {
-                                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    GlasmioButton({ actions.play(songs, 0, false) }, Modifier.weight(1f)) { PlayerText(stringResource(R.string.play)) }
-                                    GlasmioButton({
-                                        val mix = songs.sortedBy(Song::lastPlayedAtEpochMillis)
-                                            .take((songs.size / 2).coerceAtLeast(1)).shuffled() +
-                                            songs.sortedBy(Song::lastPlayedAtEpochMillis).drop((songs.size / 2).coerceAtLeast(1)).shuffled()
-                                        actions.play(mix, 0, false)
-                                    }, Modifier.weight(1f)) { PlayerText(stringResource(R.string.local_mix)) }
-                                }
-                            }
-                            item {
                                 PlayerText(stringResource(R.string.recently_added), style = GlasmioTheme.typography.titleLarge,
                                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

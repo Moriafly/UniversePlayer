@@ -147,7 +147,6 @@
     <string name="lyric_size">歌词字号</string>
     <string name="keep_lyrics_awake">显示歌词时保持亮屏</string>
     <string name="details">文件详情</string>
-    <string name="local_mix">曲库电台</string>
     <string name="importing">正在索引音乐</string>
     <plurals name="song_count">
         <item quantity="other">%1$d 首歌曲</item>
