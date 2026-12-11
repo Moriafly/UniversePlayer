@@ -11,9 +11,14 @@ internal object NativePlayer {
         fd: Int,
         cancelFd: Int,
         passthroughDsd: Boolean,
-        format: IntArray,
+        startPositionMillis: Long,
+        format: LongArray,
+        outputSampleRateHz: Int = 0,
+        outputChannels: Int = 0,
     ): Long
     external fun readDecoder(handle: Long, buffer: ByteBuffer): Int
+    external fun getDecoderTag(handle: Long, key: String): String?
+    external fun getDecoderReplayGain(handle: Long, levels: DoubleArray)
     external fun closeDecoder(handle: Long)
 
     external fun usbPreflight(

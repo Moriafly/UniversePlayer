@@ -5,8 +5,8 @@ mod usb;
 
 use decoder::Decoder;
 use jni::JNIEnv;
-use jni::objects::{JByteBuffer, JIntArray, JObject, JString};
-use jni::sys::{jboolean, jint, jintArray, jlong};
+use jni::objects::{JByteBuffer, JDoubleArray, JIntArray, JLongArray, JObject, JString};
+use jni::sys::{jboolean, jint, jintArray, jlong, jstring};
 use std::error::Error;
 use std::slice;
 use usb::UsbOutput;
@@ -62,11 +62,21 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_openDe
     fd: jint,
     cancel_fd: jint,
     raw_dsd: jboolean,
-    info: JIntArray,
+    start_ms: jlong,
+    info: JLongArray,
+    output_rate: jint,
+    output_channels: jint,
 ) -> jlong {
     call(env, |env| {
-        let (decoder, format) = Decoder::open(fd, cancel_fd, raw_dsd != 0)?;
-        env.set_int_array_region(&info, 0, &format)?;
+        let (decoder, format) = Decoder::open(
+            fd,
+            cancel_fd,
+            raw_dsd != 0,
+            start_ms,
+            output_rate,
+            output_channels,
+        )?;
+        env.set_long_array_region(&info, 0, &format)?;
         Ok(Box::into_raw(Box::new(decoder)) as jlong)
     })
 }
@@ -95,6 +105,37 @@ extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_closeD
 ) {
     // This is the only consumer of the Box created by openDecoder.
     drop(unsafe { Box::from_raw(handle as *mut Decoder) });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_getDecoderTag(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    key: JString,
+) -> jstring {
+    call(env, |env| {
+        let name: String = env.get_string(&key)?.into();
+        let decoder = unsafe { &*(handle as *const Decoder) };
+        match decoder.tag(&name)? {
+            Some(value) => Ok(env.new_string(value)?.into_raw()),
+            None => Ok(std::ptr::null_mut()),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_getDecoderReplayGain(
+    env: JNIEnv,
+    _receiver: JObject,
+    handle: jlong,
+    levels: JDoubleArray,
+) {
+    call(env, |env| {
+        let decoder = unsafe { &*(handle as *const Decoder) };
+        env.set_double_array_region(&levels, 0, &decoder.replay_gain())?;
+        Ok(())
+    });
 }
 
 #[unsafe(no_mangle)]

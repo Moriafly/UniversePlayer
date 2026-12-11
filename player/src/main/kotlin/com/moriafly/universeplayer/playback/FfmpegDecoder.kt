@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -57,7 +58,15 @@ internal class FfmpegDecoder private constructor(
     private val handle: Long,
     private val file: ParcelFileDescriptor,
     val format: DecodedFormat,
+    val durationMillis: Long,
 ) : Closeable {
+    fun tag(key: String): String? = NativePlayer.getDecoderTag(handle, key)
+
+    fun replayGain(): ReplayGainLevels = ReplayGainLevels.read(
+        ::tag,
+        DoubleArray(4).also { NativePlayer.getDecoderReplayGain(handle, it) },
+    )
+
     fun read(buffer: ByteBuffer): Int {
         buffer.clear()
         val bytes = NativePlayer.readDecoder(handle, buffer)
@@ -79,8 +88,10 @@ internal class FfmpegDecoder private constructor(
             uri: Uri,
             passthroughDsd: Boolean,
             cancellation: DecoderCancellation,
+            startPositionMillis: Long = 0,
+            pcmOutput: DecodedFormat.Pcm? = null,
         ): FfmpegDecoder {
-            val nativeFormat = IntArray(3)
+            val nativeFormat = LongArray(4)
             val file = resolver.openFileDescriptor(uri, "r", cancellation.providerSignal)
                 ?: throw IOException("Unable to open audio source")
             val handle = try {
@@ -88,7 +99,10 @@ internal class FfmpegDecoder private constructor(
                     fd = file.fd,
                     cancelFd = cancellation.fd,
                     passthroughDsd = passthroughDsd,
+                    startPositionMillis = startPositionMillis,
                     format = nativeFormat,
+                    outputSampleRateHz = pcmOutput?.sampleRateHz ?: 0,
+                    outputChannels = pcmOutput?.channels ?: 0,
                 )
             } catch (error: Exception) {
                 try {
@@ -99,24 +113,55 @@ internal class FfmpegDecoder private constructor(
                 throw error
             }
 
-            val (sampleRateHz, dsdBitRate, channels) = nativeFormat
-            val format = if (sampleRateHz != 0) {
+            val (sampleRateHz, dsdBitRate, channels, durationMillis) = nativeFormat
+            val format = if (sampleRateHz != 0L) {
                 DecodedFormat.Pcm(
-                    sampleRateHz = sampleRateHz,
-                    channels = channels,
-                    fromDsd = dsdBitRate != 0,
+                    sampleRateHz = sampleRateHz.toInt(),
+                    channels = channels.toInt(),
+                    fromDsd = dsdBitRate != 0L,
                 )
             } else {
                 DecodedFormat.Dsd(
-                    dsdBitRate = dsdBitRate,
-                    channels = channels,
+                    dsdBitRate = dsdBitRate.toInt(),
+                    channels = channels.toInt(),
                 )
             }
             return FfmpegDecoder(
                 handle = handle,
                 file = file,
                 format = format,
+                durationMillis = durationMillis,
             )
         }
     }
 }
+
+data class AudioFileInfo(
+    val durationMillis: Long,
+    val sampleRateHz: Int,
+    val channels: Int,
+    val tags: Map<String, String>,
+)
+
+suspend fun inspectAudioFile(resolver: ContentResolver, uri: Uri, tagNames: Set<String>): AudioFileInfo =
+    withContext(Dispatchers.IO) {
+        DecoderCancellation().use { cancellation ->
+            FfmpegDecoder.open(resolver, uri, passthroughDsd = true, cancellation).use { decoder ->
+                val format = decoder.format
+                AudioFileInfo(
+                    durationMillis = decoder.durationMillis,
+                    sampleRateHz = when (format) {
+                        is DecodedFormat.Pcm -> format.sampleRateHz
+                        is DecodedFormat.Dsd -> format.dsdBitRate
+                    },
+                    channels = when (format) {
+                        is DecodedFormat.Pcm -> format.channels
+                        is DecodedFormat.Dsd -> format.channels
+                    },
+                    tags = buildMap {
+                        for (name in tagNames) decoder.tag(name)?.let { put(name, it) }
+                    },
+                )
+            }
+        }
+    }

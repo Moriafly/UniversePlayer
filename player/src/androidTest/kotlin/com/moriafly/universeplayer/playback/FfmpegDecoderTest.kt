@@ -45,6 +45,87 @@ class FfmpegDecoderTest {
     }
 
     @Test
+    fun replayGainReadsLocalTagsAndAppliesPeakLimitedPcmGain() {
+        val tags = mapOf(
+            "REPLAYGAIN_TRACK_GAIN" to "+6.02 dB",
+            "REPLAYGAIN_TRACK_PEAK" to "0.8",
+            "REPLAYGAIN_ALBUM_GAIN" to "-6.02059991 dB",
+        ).entries.map { (key, value) ->
+            val text = "\u0000$key\u0000$value".toByteArray(Charsets.ISO_8859_1)
+            bigEndian(10 + text.size) {
+                putTag("TXXX")
+                putInt(text.size)
+                putShort(0)
+                put(text)
+            }
+        }.fold(ByteArray(0), ByteArray::plus)
+        val id3 = bigEndian(10 + tags.size) {
+            putTag("ID3")
+            put(3).put(0).put(0)
+            for (shift in 21 downTo 0 step 7) put(((tags.size shr shift) and 0x7f).toByte())
+            put(tags)
+        }
+        val audio = pcmWav(littleEndian(4) { putShort(16_384).putShort(-16_384) })
+        val tagged = littleEndian(audio.size + 8 + id3.size + id3.size % 2) {
+            put(audio)
+            putTag("id3 ")
+            putInt(id3.size)
+            put(id3)
+            putInt(4, capacity() - 8)
+        }
+
+        withDecoder(".wav", tagged, passthroughDsd = false) { decoder ->
+            val levels = decoder.replayGain()
+            assertEquals(1.0, levels.amplitude(ReplayGainMode.OFF), 0.0)
+            assertEquals(1.25, levels.amplitude(ReplayGainMode.TRACK), 0.0001)
+            assertEquals(0.5, levels.amplitude(ReplayGainMode.ALBUM), 0.0001)
+
+            val buffer = ByteBuffer.allocateDirect(128).order(ByteOrder.nativeOrder())
+            assertEquals(8, decoder.read(buffer))
+            PcmEqualizer(PlaybackFormat.Pcm(48_000, 2, false)).apply(
+                buffer,
+                EqualizerProfile(),
+                levels.amplitude(ReplayGainMode.TRACK),
+            )
+            assertEquals(0.625f, buffer.getFloat(), 0.0001f)
+            assertEquals(-0.625f, buffer.getFloat(), 0.0001f)
+        }
+    }
+
+    @Test
+    fun replayGainHandlesMissingAndR128Tags() {
+        val noNativeGain = DoubleArray(4) { Double.NaN }
+        assertEquals(1.0, ReplayGainLevels.read({ null }, noNativeGain).amplitude(ReplayGainMode.ALBUM), 0.0)
+        val tags = mapOf("r128_track_gain" to "-1536", "replaygain_track_gain" to "NaN")
+        val levels = ReplayGainLevels.read(tags::get, doubleArrayOf(Double.NaN, 0.0, -6.02059991, 0.0))
+        assertEquals(0.891251, levels.amplitude(ReplayGainMode.TRACK), 0.00001)
+        assertEquals(0.5, levels.amplitude(ReplayGainMode.ALBUM), 0.00001)
+        val trackOnly = ReplayGainLevels.read(tags::get, noNativeGain)
+        assertEquals(trackOnly.amplitude(ReplayGainMode.TRACK), trackOnly.amplitude(ReplayGainMode.ALBUM), 0.0)
+    }
+
+    @Test
+    fun seekDiscardsSamplesBeforeTheRequestedTime() {
+        val frames = 48_000
+        val markerFrame = 36_000
+        val pcm = littleEndian(frames * 2 * Short.SIZE_BYTES) {
+            repeat(frames) { frame ->
+                val sample = if (frame < markerFrame) 0 else 8_192
+                putShort(sample.toShort())
+                putShort((-sample).toShort())
+            }
+        }
+        checkDecode(".wav", pcmWav(pcm), passthroughDsd = false, startPositionMillis = 750) { _, output ->
+            val floats = ByteBuffer.wrap(output).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            assertEquals((frames - markerFrame) * 2, floats.remaining())
+            while (floats.hasRemaining()) {
+                assertEquals(0.25f, floats.get(), 0f)
+                assertEquals(-0.25f, floats.get(), 0f)
+            }
+        }
+    }
+
+    @Test
     fun dsfNormalizesChannelAndBitOrderAndDiscardsBlockPadding() {
         val bytesPerChannel = 4_099
         val audio = ByteArray(2 * bytesPerChannel) { index ->
@@ -134,7 +215,8 @@ class FfmpegDecoderTest {
                             fd = source.fd,
                             cancelFd = cancellation.fd,
                             passthroughDsd = false,
-                            format = IntArray(3),
+                            startPositionMillis = 0,
+                            format = LongArray(4),
                         )
                         try {
                             opened.countDown()
@@ -181,7 +263,29 @@ class FfmpegDecoderTest {
         suffix: String,
         input: ByteArray,
         passthroughDsd: Boolean,
+        startPositionMillis: Long = 0,
         verify: (DecodedFormat, ByteArray) -> Unit,
+    ) {
+        withDecoder(suffix, input, passthroughDsd, startPositionMillis) { decoder ->
+            val buffer = ByteBuffer.allocateDirect(514)
+            val output = ByteArrayOutputStream()
+            val chunk = ByteArray(buffer.capacity())
+            while (true) {
+                val count = decoder.read(buffer)
+                if (count == 0) break
+                buffer.get(chunk, 0, count)
+                output.write(chunk, 0, count)
+            }
+            verify(decoder.format, output.toByteArray())
+        }
+    }
+
+    private fun withDecoder(
+        suffix: String,
+        input: ByteArray,
+        passthroughDsd: Boolean,
+        startPositionMillis: Long = 0,
+        verify: (FfmpegDecoder) -> Unit,
     ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("decoder-", suffix, context.cacheDir)
@@ -193,20 +297,8 @@ class FfmpegDecoderTest {
                     uri = Uri.fromFile(file),
                     passthroughDsd = passthroughDsd,
                     cancellation = cancellation,
-                ).use { decoder ->
-                    val buffer = ByteBuffer.allocateDirect(514)
-                    val output = ByteArrayOutputStream()
-                    val chunk = ByteArray(buffer.capacity())
-                    while (true) {
-                        val count = decoder.read(buffer)
-                        if (count == 0) {
-                            break
-                        }
-                        buffer.get(chunk, 0, count)
-                        output.write(chunk, 0, count)
-                    }
-                    verify(decoder.format, output.toByteArray())
-                }
+                    startPositionMillis = startPositionMillis,
+                ).use(verify)
             }
         } finally {
             file.delete()
@@ -277,16 +369,18 @@ class FfmpegDecoderTest {
 internal fun pcmWav(
     data: ByteArray,
     declaredDataSize: Int = data.size,
+    sampleRateHz: Int = 48_000,
+    channels: Int = 2,
 ): ByteArray = ByteBuffer.allocate(44 + data.size).order(ByteOrder.LITTLE_ENDIAN).apply {
     put("RIFF".toByteArray(Charsets.US_ASCII))
     putInt(36 + declaredDataSize)
     put("WAVEfmt ".toByteArray(Charsets.US_ASCII))
     putInt(16)
     putShort(1)
-    putShort(2)
-    putInt(48_000)
-    putInt(192_000)
-    putShort(4)
+    putShort(channels.toShort())
+    putInt(sampleRateHz)
+    putInt(sampleRateHz * channels * Short.SIZE_BYTES)
+    putShort((channels * Short.SIZE_BYTES).toShort())
     putShort(16)
     put("data".toByteArray(Charsets.US_ASCII))
     putInt(declaredDataSize)

@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <poll.h>
 #include <stdint.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
 #include <libavutil/mem.h>
+#include <libavutil/replaygain.h>
 #include <libswresample/swresample.h>
 
 typedef struct {
@@ -36,6 +38,8 @@ typedef struct {
     int fd;
     int cancel_fd;
     int saved_fd_flags;
+    int64_t trim_timestamp;
+    int64_t trim_samples;
 } Decoder;
 
 static int cancelled(void *opaque)
@@ -180,7 +184,8 @@ static int receive_frame(Decoder *decoder)
     }
 }
 
-static int configure_output(Decoder *decoder, int dsd, int raw_dsd)
+static int configure_output(Decoder *decoder, int dsd, int raw_dsd,
+                            int output_rate, int output_channels)
 {
     const AVFrame *frame = decoder->frame;
     const int channels = frame->ch_layout.nb_channels;
@@ -208,6 +213,10 @@ static int configure_output(Decoder *decoder, int dsd, int raw_dsd)
         decoder->output.pcm_sample_rate_hz /= 2;
     if (channels > 2)
         decoder->output.channels = 2;
+    if (output_rate > 0)
+        decoder->output.pcm_sample_rate_hz = output_rate;
+    if (output_channels > 0)
+        decoder->output.channels = output_channels;
     AVChannelLayout output_layout;
     AVChannelLayout input_layout;
     av_channel_layout_default(&output_layout, decoder->output.channels);
@@ -222,7 +231,35 @@ static int configure_output(Decoder *decoder, int dsd, int raw_dsd)
     return status < 0 ? status : swr_init(decoder->resampler);
 }
 
-int up_decoder_open(int fd, int cancel_fd, int raw_dsd, Decoder **result, AudioFormat *format)
+static int receive_audio(Decoder *decoder)
+{
+    AVFrame *frame = decoder->frame;
+    AVStream *stream = decoder->input->streams[decoder->stream_index];
+    for (;;) {
+        const int status = receive_frame(decoder);
+        if (status < 0)
+            return status;
+        int64_t skip = decoder->trim_samples;
+        if (decoder->trim_timestamp != AV_NOPTS_VALUE &&
+            frame->best_effort_timestamp != AV_NOPTS_VALUE) {
+            skip = av_rescale_q(decoder->trim_timestamp - frame->best_effort_timestamp,
+                               stream->time_base, (AVRational){ 1, frame->sample_rate });
+        }
+        if (skip < frame->nb_samples) {
+            decoder->frame_offset = skip > 0 ? (int)skip : 0;
+            decoder->trim_timestamp = AV_NOPTS_VALUE;
+            decoder->trim_samples = 0;
+            return 0;
+        }
+        if (decoder->trim_timestamp == AV_NOPTS_VALUE)
+            decoder->trim_samples -= frame->nb_samples;
+        av_frame_unref(frame);
+    }
+}
+
+int up_decoder_open(int fd, int cancel_fd, int raw_dsd, int64_t start_ms,
+                    int output_rate, int output_channels,
+                    Decoder **result, AudioFormat *format, int64_t *duration_ms)
 {
     Decoder *decoder = av_mallocz(sizeof(*decoder));
     if (!decoder)
@@ -230,6 +267,7 @@ int up_decoder_open(int fd, int cancel_fd, int raw_dsd, Decoder **result, AudioF
     decoder->fd = fd;
     decoder->cancel_fd = cancel_fd;
     decoder->saved_fd_flags = -1;
+    decoder->trim_timestamp = AV_NOPTS_VALUE;
     int status = open_input(decoder);
     if (status < 0)
         goto fail;
@@ -260,10 +298,36 @@ int up_decoder_open(int fd, int cancel_fd, int raw_dsd, Decoder **result, AudioF
     status = avcodec_open2(decoder->codec, codec, NULL);
     if (status < 0)
         goto fail;
-    status = receive_frame(decoder);
+    *duration_ms = stream->duration > 0
+        ? av_rescale_q(stream->duration, stream->time_base, (AVRational){ 1, 1000 })
+        : decoder->input->duration > 0 ? decoder->input->duration / 1000 : 0;
+    if (start_ms > 0) {
+        const int64_t stream_start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+        const int64_t target = stream_start +
+            av_rescale_q(start_ms, (AVRational){ 1, 1000 }, stream->time_base);
+        // Include preroll for formats whose decoded samples depend on earlier packets.
+        const int64_t seek_ms = start_ms > 250 ? start_ms - 250 : 0;
+        const int64_t seek = stream_start +
+            av_rescale_q(seek_ms, (AVRational){ 1, 1000 }, stream->time_base);
+        if (seek_ms && (decoder->io->seekable & AVIO_SEEKABLE_NORMAL)) {
+            status = av_seek_frame(decoder->input, decoder->stream_index, seek, AVSEEK_FLAG_BACKWARD);
+            if (status < 0) {
+                status = av_seek_frame(decoder->input, decoder->stream_index, stream_start, AVSEEK_FLAG_BACKWARD);
+                if (status < 0)
+                    goto fail;
+                decoder->trim_samples = av_rescale(start_ms, stream->codecpar->sample_rate, 1000);
+            } else {
+                decoder->trim_timestamp = target;
+                decoder->trim_samples = av_rescale(start_ms - seek_ms, stream->codecpar->sample_rate, 1000);
+            }
+        } else {
+            decoder->trim_samples = av_rescale(start_ms, stream->codecpar->sample_rate, 1000);
+        }
+    }
+    status = receive_audio(decoder);
     if (status < 0)
         goto fail;
-    status = configure_output(decoder, dsd, raw_dsd);
+    status = configure_output(decoder, dsd, raw_dsd, output_rate, output_channels);
     if (status < 0)
         goto fail;
     *format = decoder->output;
@@ -297,7 +361,7 @@ int up_decoder_read(Decoder *decoder, uint8_t *data, int capacity)
 
     for (;;) {
         if (!frame->nb_samples) {
-            const int status = receive_frame(decoder);
+            const int status = receive_audio(decoder);
             if (status == AVERROR_EOF) {
                 if (!decoder->resampler)
                     return 0;
@@ -326,10 +390,42 @@ int up_decoder_read(Decoder *decoder, uint8_t *data, int capacity)
             return bytes;
         }
 
+        const int planar = av_sample_fmt_is_planar(frame->format);
+        const int planes = planar ? frame->ch_layout.nb_channels : 1;
+        const uint8_t *input[planes];
+        const int stride = av_get_bytes_per_sample(frame->format) *
+            (planar ? 1 : frame->ch_layout.nb_channels);
+        for (int plane = 0; plane < planes; plane++)
+            input[plane] = frame->extended_data[plane] + (size_t)decoder->frame_offset * stride;
         const int samples = swr_convert(decoder->resampler, &data, output_capacity,
-                                        (const uint8_t * const *)frame->extended_data, frame->nb_samples);
+                                        input, frame->nb_samples - decoder->frame_offset);
+        decoder->frame_offset = 0;
         av_frame_unref(frame);
         if (samples)
             return samples < 0 ? samples : samples * frame_bytes;
     }
+}
+
+const char *up_decoder_tag(Decoder *decoder, const char *key)
+{
+    AVStream *stream = decoder->input->streams[decoder->stream_index];
+    const AVDictionaryEntry *entry = av_dict_get(stream->metadata, key, NULL, 0);
+    if (!entry)
+        entry = av_dict_get(decoder->input->metadata, key, NULL, 0);
+    return entry ? entry->value : NULL;
+}
+
+void up_decoder_replay_gain(Decoder *decoder, double *levels)
+{
+    AVCodecParameters *parameters = decoder->input->streams[decoder->stream_index]->codecpar;
+    const AVPacketSideData *side = av_packet_side_data_get(parameters->coded_side_data,
+        parameters->nb_coded_side_data, AV_PKT_DATA_REPLAYGAIN);
+    if (!side || side->size < sizeof(AVReplayGain))
+        return;
+    AVReplayGain gain;
+    memcpy(&gain, side->data, sizeof(gain));
+    levels[0] = gain.track_gain != INT32_MIN ? gain.track_gain / 100000.0 : NAN;
+    levels[1] = gain.track_peak / 100000.0;
+    levels[2] = gain.album_gain != INT32_MIN ? gain.album_gain / 100000.0 : NAN;
+    levels[3] = gain.album_peak / 100000.0;
 }
