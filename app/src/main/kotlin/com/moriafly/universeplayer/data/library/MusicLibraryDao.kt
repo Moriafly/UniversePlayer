@@ -1,6 +1,7 @@
 package com.moriafly.universeplayer.data.library
 
 import androidx.room.Dao
+import androidx.room.Ignore
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -22,6 +23,7 @@ import com.moriafly.universeplayer.data.entity.TrackRedirect
 import com.moriafly.universeplayer.data.entity.TrackTag
 import com.moriafly.universeplayer.data.entity.TrackUserState
 import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
+import com.moriafly.universeplayer.playback.PlaybackRange
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -49,7 +51,11 @@ private const val SONGS_WITH_USER_STATE = """
         COALESCE(track_user_state.isFavorite, 0) AS isFavorite,
         COALESCE(track_user_state.lastPlayedAtEpochMillis, 0) AS lastPlayedAtEpochMillis,
         COALESCE(track_user_state.playCount, 0) AS playCount,
-        audio_files.scannedAtEpochMillis AS artworkRevision
+        audio_files.displayName AS fileName,
+        EXISTS(SELECT 1 FROM track_tags
+            WHERE trackId = tracks.id AND namespace = '$CueTagNamespace' AND name = '$CueTrackNumberTag') AS isCueTrack,
+        audio_files.scannedAtEpochMillis AS artworkRevision,
+        audio_files.modifiedAtEpochMillis AS fileModifiedAtMillis, audio_files.sizeBytes AS fileSizeBytes
     FROM tracks
     JOIN audio_files ON audio_files.id = tracks.audioFileId
     LEFT JOIN album_tracks ON album_tracks.trackId = tracks.id
@@ -85,8 +91,17 @@ internal data class Song(
     val lastPlayedAtEpochMillis: Long,
     val playCount: Long,
     val artworkRevision: Long,
+    val fileName: String = "",
+    val isCueTrack: Boolean = false,
     val bitRateBps: Long = 0,
-)
+    val fileModifiedAtMillis: Long = 0,
+    val fileSizeBytes: Long = 0,
+) {
+    @field:Ignore
+    val playbackRange: PlaybackRange? = if (durationMillis > 0 && (isCueTrack || startPositionMillis > 0)) {
+        PlaybackRange(startPositionMillis, startPositionMillis + durationMillis)
+    } else null
+}
 
 internal data class LibraryTrack(
     val id: UUID,
@@ -104,6 +119,8 @@ internal data class TrackCursor(
     val trackId: UUID,
     val addedAtEpochMillis: Long,
 )
+
+internal data class IndexedCueTrack(val trackId: UUID, val number: Int)
 
 internal data class LibraryArtistCredit(
     val artistId: UUID,
@@ -349,6 +366,34 @@ internal interface MusicLibraryDao {
 
     @Query("SELECT * FROM tracks WHERE audioFileId = :audioFileId ORDER BY addedAtEpochMillis, id")
     suspend fun getTracksForFile(audioFileId: UUID): List<Track>
+
+    @Query(
+        """
+        SELECT tracks.id AS trackId, CAST(track_tags.value AS INTEGER) AS number
+        FROM tracks JOIN track_tags ON track_tags.trackId = tracks.id
+        WHERE tracks.audioFileId = :audioFileId AND track_tags.namespace = '$CueTagNamespace'
+            AND track_tags.name = '$CueTrackNumberTag'
+        ORDER BY tracks.startPositionMillis
+        """,
+    )
+    suspend fun getCueTracksForFile(audioFileId: UUID): List<IndexedCueTrack>
+
+    @Query(
+        """
+        SELECT EXISTS(SELECT 1 FROM track_tags
+            WHERE trackId = :id AND namespace = '$CueTagNamespace' AND name = '$CueTrackNumberTag')
+        """,
+    )
+    suspend fun isCueTrack(id: UUID): Boolean
+
+    @Query("UPDATE tracks SET startPositionMillis = :start WHERE id = :id")
+    suspend fun setTrackStart(id: UUID, start: Long)
+
+    @Query("DELETE FROM tracks WHERE id = :id")
+    suspend fun deleteTrack(id: UUID)
+
+    @Query("SELECT * FROM playlist_entries WHERE trackId = :trackId")
+    suspend fun getPlaylistEntriesForTrack(trackId: UUID): List<PlaylistEntry>
 
     @Query("DELETE FROM playlist_entries WHERE trackId = :trackId")
     suspend fun clearPlaylistsForTrack(trackId: UUID)

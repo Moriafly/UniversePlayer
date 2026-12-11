@@ -176,7 +176,18 @@ internal class PlaybackService : Service() {
                     if (refreshed != null && refreshed != entry.song) entry.copy(song = refreshed) else entry
                 }
                 if (entries != current.entries) {
+                    val oldSong = current.current?.song
+                    val newSong = entries.getOrNull(current.index)?.song
+                    val reload = oldSong != null && newSong != null &&
+                        (oldSong.id != newSong.id || oldSong.playbackRange != newSong.playbackRange)
+                    val position = if (reload) relativePosition() else 0
+                    val resume = reload && state.value.canPause
+                    if (reload) listening.interrupt(state.value)
                     updateQueue(current.copy(entries = entries))
+                    if (reload && newSong != null) {
+                        loadSong(newSong, position)
+                        if (resume && newSong.uri != fileBeingEdited) player.play()
+                    }
                     saveQueue()
                     publishMediaState(state.value)
                 } else {
@@ -394,7 +405,7 @@ internal class PlaybackService : Service() {
 
     private fun loadSong(song: Song, relativePosition: Long) {
         val end = if (song.durationMillis > 0) song.startPositionMillis + song.durationMillis else 0
-        player.load(song.uri.toUri(), song.startPositionMillis + relativePosition, end)
+        player.load(song.uri.toUri(), song.startPositionMillis + relativePosition, end, song.playbackRange)
         loadedUri = song.uri
     }
 
@@ -483,19 +494,20 @@ internal class PlaybackService : Service() {
 
     private fun transitionAfter(current: PlaybackQueue): TrackTransition? {
         val outgoing = current.current?.song ?: return null
-        if (outgoing.startPositionMillis != 0L) {
-            return null
-        }
         val entry = nextAutomaticEntry(current) ?: return null
         val incoming = entry.song
-        if (entry.key == current.current?.key || incoming.uri == fileBeingEdited || incoming.startPositionMillis != 0L) {
-            return null
-        }
+        if (entry.key == current.current?.key || incoming.uri == fileBeingEdited) return null
+        val outgoingRange = outgoing.playbackRange
+        val incomingRange = incoming.playbackRange
+        if (outgoing.startPositionMillis != 0L && outgoingRange == null ||
+            incoming.startPositionMillis != 0L && incomingRange == null
+        ) return null
         val smartMix = playbackPreferences.transitionStyle == TransitionStyle.SMART_MIX
-        val preserveAlbum = smartMix && !current.shuffled && outgoing.precedesOnAlbum(incoming)
+        val allowCrossfade = outgoingRange == null && incomingRange == null &&
+            !(smartMix && !current.shuffled && outgoing.precedesOnAlbum(incoming))
         val overlapMillis = when {
-            playbackPreferences.transitionsEnabled && !preserveAlbum && smartMix -> 6_000L
-            playbackPreferences.transitionsEnabled && !preserveAlbum -> playbackPreferences.crossfadeSeconds * 1_000L
+            playbackPreferences.transitionsEnabled && allowCrossfade && smartMix -> 6_000L
+            playbackPreferences.transitionsEnabled && allowCrossfade -> playbackPreferences.crossfadeSeconds * 1_000L
             playbackPreferences.gaplessPlayback -> 0L
             else -> return null
         }
@@ -504,6 +516,7 @@ internal class PlaybackService : Service() {
             uri = incoming.uri.toUri(),
             overlapMillis = overlapMillis,
             adaptive = smartMix && overlapMillis > 0,
+            range = incomingRange,
         )
     }
 

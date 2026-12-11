@@ -18,7 +18,7 @@ class LocalPlaylistFilesTest {
         val input = "\uFEFF#EXTM3U\r\n#PLAYLIST:夜间歌单\r\n#EXTINF:3,第一首\r\n../目录 A/夜.wav\r\n" +
             "\r\n# Comment\r\n./#开始.wav\r\nfile:///sdcard/Music/Caf%C3%A9.wav\r\n"
         assertEquals(
-            M3u("夜间歌单", listOf("../目录 A/夜.wav", "./#开始.wav", "file:///sdcard/Music/Caf%C3%A9.wav")),
+            M3u("夜间歌单", listOf("../目录 A/夜.wav", "./#开始.wav", "file:///sdcard/Music/Caf%C3%A9.wav").map { M3uEntry(it) }),
             M3u.parse(input.lineSequence()),
         )
         assertThrows(IllegalStateException::class.java) {

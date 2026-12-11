@@ -236,6 +236,8 @@ internal class MusicLibraryRepository(
 
     suspend fun getTrack(trackId: UUID) = dao.getTrack(resolveTrackId(trackId))
 
+    suspend fun isCueTrack(id: UUID) = dao.isCueTrack(resolveTrackId(id))
+
     suspend fun getAudioFile(audioFileId: UUID) = dao.getAudioFile(audioFileId)
 
     suspend fun getAlbumPlacement(trackId: UUID) = dao.getAlbumPlacement(trackId)
@@ -303,11 +305,73 @@ internal class MusicLibraryRepository(
         keepSyncedLyrics: Boolean = false,
     ): UUID = database.withTransaction {
         val audioFileId = indexAudioFile(metadata, aliases, preferredUri)
+        if (metadata.sourceStreamIndex == 0 && metadata.startPositionMillis == 0L) {
+            val firstCueTrack = dao.getCueTracksForFile(audioFileId).firstOrNull()
+            if (firstCueTrack != null) return@withTransaction firstCueTrack.trackId
+        }
         val existing = dao.findTrackCursor(
             audioFileId = audioFileId,
             sourceStreamIndex = metadata.sourceStreamIndex,
             startPositionMillis = metadata.startPositionMillis,
         )
+        indexTrackMetadata(metadata, audioFileId, existing, keepSyncedLyrics)
+    }
+
+    suspend fun indexCueTracks(
+        segments: List<CueTrackImport>,
+        aliases: List<String>,
+        preferredUri: String,
+    ): List<UUID> = database.withTransaction {
+        val first = segments.first().metadata
+        require(segments.map(CueTrackImport::number).distinct().size == segments.size)
+        require(segments.all { (_, track) -> track.audioUri == first.audioUri && track.sourceStreamIndex == 0 })
+        require(segments.zipWithNext().all { (current, next) ->
+            current.metadata.startPositionMillis < next.metadata.startPositionMillis
+        })
+        val audioFileId = indexAudioFile(first, aliases, preferredUri)
+        val tracks = dao.getTracksForFile(audioFileId).filter { it.sourceStreamIndex == 0 }
+        val cues = dao.getCueTracksForFile(audioFileId)
+        val byNumber = cues.associate { it.number to it.trackId }
+        val byPosition = tracks.associateBy(Track::startPositionMillis)
+        val byId = tracks.associateBy(Track::id)
+        val used = segments.mapNotNullTo(mutableSetOf()) { byNumber[it.number] }
+        val matched = segments.mapIndexed { index, (number, track) ->
+            byNumber[number]?.let(byId::get) ?: (
+                byPosition[track.startPositionMillis]?.takeUnless { it.id in used }
+                    ?: byPosition[0L]?.takeIf { index == 0 && cues.isEmpty() && it.id !in used }
+                )?.also { used.add(it.id) }
+        }
+        // Release the old positions before updating a group with shifted INDEX values.
+        for ((segment, track) in segments.zip(matched)) {
+            val position = segment.metadata.startPositionMillis
+            if (track != null && track.startPositionMillis != position) {
+                dao.setTrackStart(track.id, -track.startPositionMillis - 1)
+            }
+            val displaced = byPosition[position]?.takeUnless { it.id in used }
+            if (displaced != null) dao.setTrackStart(displaced.id, -displaced.startPositionMillis - 1)
+        }
+
+        segments.zip(matched).map { (segment, track) ->
+            val metadata = segment.metadata.copy(
+                rawTags = segment.metadata.rawTags + TrackTagValue(CueTagNamespace, CueTrackNumberTag, segment.number.toString()),
+            )
+            val existing = track?.let { TrackCursor(it.id, it.addedAtEpochMillis) }
+            val id = indexTrackMetadata(metadata, audioFileId, existing, keepSyncedLyrics = true)
+            val displaced = byPosition[metadata.startPositionMillis]?.takeUnless { it.id in used }
+            if (displaced != null) {
+                mergeTrackInto(displaced, checkNotNull(dao.getTrack(id)))
+                dao.deleteTrack(displaced.id)
+            }
+            id
+        }
+    }
+
+    private suspend fun indexTrackMetadata(
+        metadata: TrackMetadata,
+        audioFileId: UUID,
+        existing: TrackCursor?,
+        keepSyncedLyrics: Boolean,
+    ): UUID {
         val trackId = existing?.trackId ?: UUID.randomUUID()
         val track = metadata.toTrack(
             id = trackId,
@@ -375,7 +439,7 @@ internal class MusicLibraryRepository(
                 )
             }
         )
-        trackId
+        return trackId
     }
 
     suspend fun removeAudioFile(uri: String): Boolean = dao.deleteAudioFile(uri) > 0

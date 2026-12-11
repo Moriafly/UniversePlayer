@@ -18,11 +18,18 @@ import com.moriafly.universeplayer.data.metadata.GenreDetails
 import com.moriafly.universeplayer.data.metadata.ReplayGain
 import com.moriafly.universeplayer.data.metadata.TrackTags
 import com.moriafly.universeplayer.playback.inspectAudioFile
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
 import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -82,7 +89,7 @@ internal class LocalMusicImport(
         val pending = ArrayDeque<Pair<String, String>>()
         val visited = mutableSetOf<String>()
         pending.add(root to root.substringAfterLast(':').substringAfterLast('/'))
-        var result = ImportResult()
+        val sources = mutableListOf<AudioSource>()
         while (pending.isNotEmpty()) {
             ensureActive()
             val (id, folder) = pending.removeFirst()
@@ -110,30 +117,32 @@ internal class LocalMusicImport(
                     name.substringBeforeLast('.').lowercase(Locale.ROOT) to
                         DocumentsContract.buildDocumentUriUsingTree(tree, document)
                 }
-            val sources = buildList {
-                for ((document, name, type) in documents) {
-                    if (type == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        pending.add(document to listOf(folder, name).filter { it.isNotBlank() }.joinToString("/"))
-                    } else if (type.startsWith("audio/") || name.substringAfterLast('.').lowercase(Locale.ROOT) in audioExtensions) {
-                        add(AudioSource(
-                            DocumentsContract.buildDocumentUriUsingTree(tree, document),
-                            name,
-                            folder,
-                            lyrics[name.substringBeforeLast('.').lowercase(Locale.ROOT)],
-                        ))
-                    }
+            for ((document, name, type) in documents) {
+                if (type == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    pending.add(document to listOf(folder, name).filter { it.isNotBlank() }.joinToString("/"))
+                } else if (type.startsWith("audio/") || name.substringAfterLast('.').lowercase(Locale.ROOT) in audioExtensions
+                    || name.endsWith(".cue", ignoreCase = true)
+                ) {
+                    sources.add(AudioSource(
+                        DocumentsContract.buildDocumentUriUsingTree(tree, document),
+                        name,
+                        folder,
+                        lyrics[name.substringBeforeLast('.').lowercase(Locale.ROOT)],
+                    ))
                 }
             }
-            val imported = import(sources)
-            result = ImportResult(result.imported + imported.imported, result.failed + imported.failed)
         }
-        result
+        import(sources)
     }
 
     suspend fun refreshEditedTrack(id: UUID) = withContext(Dispatchers.IO) {
         val track = checkNotNull(library.getTrack(id))
         val file = checkNotNull(library.getAudioFile(track.audioFileId))
-        val metadata = metadata(AudioSource(file.uri.toUri(), file.displayName, file.relativePath))
+        val metadata = probe(AudioSource(file.uri.toUri(), file.displayName, file.relativePath)).metadata
+        if (library.isCueTrack(id)) {
+            library.indexTrack(metadata)
+            return@withContext
+        }
         val refresh = metadata.copy(
             sourceStreamIndex = track.sourceStreamIndex,
             startPositionMillis = track.startPositionMillis,
@@ -145,7 +154,7 @@ internal class LocalMusicImport(
 
     suspend fun playlistEntry(uri: Uri, name: String, folder: String): UUID? = withContext(Dispatchers.IO) {
         try {
-            index(AudioSource(uri, name, folder))
+            index(AudioSource(uri, name, folder)).firstOrNull()
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -154,49 +163,187 @@ internal class LocalMusicImport(
     }
 
     private suspend fun import(sources: List<AudioSource>): ImportResult {
+        val (descriptors, audio) = sources.partition { it.name.endsWith(".cue", ignoreCase = true) }
+        val (cueFiles, unmatched) = resolveCueFiles(descriptors, audio)
         var imported = 0
+        var failed = unmatched
         val reconnect = library.hasFilesToReconnect()
-        for (source in sources) {
+        for (source in audio) {
+            currentCoroutineContext().ensureActive()
             try {
-                index(source, reconnect)
-                imported++
+                val indexed = index(source, reconnect, cueFiles[source.uri])
+                imported += indexed.size
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 // A malformed or inaccessible file should not interrupt the rest of the scan.
+                failed++
             }
         }
-        return ImportResult(imported, sources.size - imported)
+        return ImportResult(imported, failed)
     }
 
-    private suspend fun index(source: AudioSource, reconnect: Boolean = false): UUID {
-        val metadata = metadata(source)
+    private suspend fun index(source: AudioSource, reconnect: Boolean = false, sidecar: CueFile? = null): List<UUID> {
+        val (metadata, embeddedCue) = probe(source)
+        val segments = sidecar?.let { cueTracks(metadata, it) }.orEmpty().ifEmpty {
+            val embedded = embeddedCue?.let(CueSheet::parse)
+            if (embedded == null) {
+                emptyList()
+            } else {
+                val part = embedded.files.singleOrNull {
+                    it.path.replace('\\', '/').substringAfterLast('/').equals(source.name, ignoreCase = true)
+                } ?: embedded.files.singleOrNull()
+                part?.let { cueTracks(metadata, CueFile(embedded, it, source.name.substringBeforeLast('.'))) }.orEmpty()
+            }
+        }.ifEmpty {
+            if (!source.name.endsWith(".flac", ignoreCase = true)) {
+                emptyList()
+            } else {
+                val sheet = try {
+                    resolver.openInputStream(source.uri)?.use(FlacCueSheet::read)
+                } catch (_: IOException) {
+                    null
+                }
+                if (sheet == null) emptyList()
+                else cueTracks(metadata, CueFile(sheet, sheet.files.single(), source.name.substringBeforeLast('.')))
+            }
+        }
         val aliases = fileIdentity.aliasesFor(source.uri)
         val known = library.getFilesForAliases(aliases)
         if (reconnect && known.isEmpty()) {
             val signature = fileIdentity.reconnectSignature(source.uri)
             if (signature != null) {
                 val matches = library.getFilesToReconnect(signature)
-                val file = matches.singleOrNull { it.relativePath == metadata.fileDetails.relativePath }
+                val siblings = matches.filter { it.relativePath == metadata.fileDetails.relativePath }
+                val file = siblings.singleOrNull { it.displayName == metadata.fileDetails.displayName }
+                    ?: siblings.singleOrNull()
+                    ?: matches.singleOrNull { it.displayName == metadata.fileDetails.displayName }
                     ?: matches.singleOrNull()
                 if (file != null) {
-                    library.reconnectAudioFile(file.id, metadata, aliases)?.let { return it }
+                    val reconnected = library.reconnectAudioFile(file.id, metadata, aliases)
+                    if (reconnected != null && segments.isEmpty()) return listOf(reconnected)
                 }
             }
         }
         val preferred = known.firstOrNull { it.uri == metadata.audioUri || fileIdentity.canRead(it.uri.toUri()) }
-        return library.indexTrack(
+        if (segments.isNotEmpty()) {
+            return library.indexCueTracks(segments, aliases, preferred?.uri ?: metadata.audioUri)
+        }
+        return listOf(library.indexTrack(
             metadata = metadata,
             aliases = aliases,
             preferredUri = preferred?.uri ?: metadata.audioUri,
             keepSyncedLyrics = source.lyrics == null,
-        )
+        ))
     }
 
-    private suspend fun metadata(source: AudioSource): TrackMetadata {
+    private suspend fun resolveCueFiles(
+        descriptors: List<AudioSource>,
+        audio: List<AudioSource>,
+    ): Pair<Map<Uri, CueFile>, Int> {
+        if (descriptors.isEmpty()) return emptyMap<Uri, CueFile>() to 0
+        val byPath = audio.groupBy { it.path.identity() }
+        val byStem = audio.groupBy { it.path.substringBeforeLast('.').identity() }
+        val bindings = mutableMapOf<Uri, CueFile>()
+        var unmatched = 0
+        for (descriptor in descriptors.sortedBy { it.path.identity() }) {
+            currentCoroutineContext().ensureActive()
+            val sheet = try {
+                readLocalText(context, descriptor.uri)?.let(CueSheet::parse)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            if (sheet == null) {
+                unmatched++
+                continue
+            }
+            var missing = false
+            for (part in sheet.files) {
+                val path = cueTargetPath(descriptor.folder, part.path.ifBlank { descriptor.name.substringBeforeLast('.') })
+                val match = path?.let {
+                    byPath[it.identity()]?.singleOrNull() ?: byStem[it.substringBeforeLast('.').identity()]?.singleOrNull()
+                }
+                if (match == null) {
+                    missing = true
+                    continue
+                }
+                val name = descriptor.name.substringBeforeLast('.')
+                val current = bindings[match.uri]
+                if (current == null || (name.equals(match.name.substringBeforeLast('.'), ignoreCase = true) &&
+                        !current.name.equals(name, ignoreCase = true))
+                ) {
+                    bindings[match.uri] = CueFile(sheet, part, name)
+                }
+            }
+            if (missing) unmatched++
+        }
+        return bindings to unmatched
+    }
+
+    private fun cueTargetPath(folder: String, filename: String): String? {
+        val normalized = filename.replace('\\', '/')
+        // Absolute rip paths can still identify a same-named file in the selected folder.
+        val path = if (normalized.startsWith('/') || ':' in normalized) normalized.substringAfterLast('/') else normalized
+        val parts = folder.split('/').filter(String::isNotBlank).toMutableList()
+        for (piece in path.split('/')) {
+            when (piece) {
+                "", "." -> Unit
+                ".." -> if (parts.size <= 1) return null else parts.removeAt(parts.lastIndex)
+                else -> parts.add(piece)
+            }
+        }
+        return parts.joinToString("/")
+    }
+
+    private fun cueTracks(base: TrackMetadata, cue: CueFile): List<CueTrackImport> {
+        val (sheet, file, name) = cue
+        val fileEnd = file.endMillis?.coerceAtMost(base.durationMillis) ?: base.durationMillis
+        if (file.tracks.last().startMillis >= fileEnd) return emptyList()
+        val original = base.albumPlacement
+        val albumTitle = sheet.title.ifBlank { original?.album?.title ?: name }
+        val albumArtists = listOfNotNull(credit(sheet.performer)).ifEmpty {
+            original?.album?.artists.orEmpty().ifEmpty { base.artists }
+        }
+        val year = sheet.year ?: original?.album?.releaseYear ?: 0
+        val album = AlbumMetadata(
+            identityKey = listOf(albumTitle, albumArtists.firstOrNull()?.name.orEmpty(), year.toString())
+                .joinToString("\u0000") { it.identity() },
+            title = albumTitle,
+            releaseYear = year,
+            artists = albumArtists,
+            tags = original?.album?.tags ?: AlbumTags.Unknown,
+            replayGain = original?.album?.replayGain ?: ReplayGain.Unknown,
+        )
+        return file.tracks.mapIndexedNotNull { index, track ->
+            if (!track.audio) return@mapIndexedNotNull null
+            val end = file.tracks.getOrNull(index + 1)?.startMillis ?: fileEnd
+            val tags = if (file.tracks.size == 1) base.tags else base.tags.copy(lyrics = "", synchronizedLyrics = "")
+            val title = track.title.ifBlank { if (file.tracks.size == 1) base.title else "${base.title} ${track.number}" }
+            CueTrackImport(track.number, base.copy(
+                title = title,
+                startPositionMillis = track.startMillis,
+                durationMillis = end - track.startMillis,
+                tags = tags,
+                albumPlacement = TrackAlbumPlacement(
+                    album = album,
+                    discNumber = original?.discNumber ?: 0,
+                    trackNumber = track.number,
+                    printedTrackNumber = track.number.toString(),
+                    discTitle = original?.discTitle.orEmpty(),
+                ),
+                artists = listOfNotNull(credit(track.performer.ifBlank { sheet.performer })).ifEmpty { base.artists },
+                genres = if (sheet.genre.isBlank()) base.genres else listOf(GenreMetadata(sheet.genre, GenreDetails.Unknown)),
+            ))
+        }
+    }
+
+    private suspend fun probe(source: AudioSource): ProbedAudio {
         fun MediaMetadataRetriever.tag(key: Int) = extractMetadata(key)?.trim().orEmpty()
 
         val info = inspectAudioFile(resolver, source.uri, nativeTagNames)
+        val fileStamp = resolver.audioFileStamp(source.uri)
         val tags = runCatching {
             MediaMetadataRetriever().use { retriever ->
                 retriever.setDataSource(context, source.uri)
@@ -245,7 +392,7 @@ internal class LocalMusicImport(
                 discTitle = "",
             )
         }
-        return TrackMetadata(
+        val metadata = TrackMetadata(
             audioUri = source.uri.toString(),
             title = tags.title.ifBlank { source.name.substringBeforeLast('.').ifBlank { source.uri.toString() } },
             sourceStreamIndex = 0,
@@ -256,6 +403,8 @@ internal class LocalMusicImport(
                 relativePath = source.folder,
                 mimeType = resolver.getType(source.uri).orEmpty(),
                 containerFormat = source.name.substringAfterLast('.', "").lowercase(Locale.ROOT),
+                sizeBytes = fileStamp.sizeBytes,
+                modifiedAtEpochMillis = fileStamp.modifiedAtMillis,
                 scannedAtEpochMillis = System.currentTimeMillis(),
             ),
             audioFormat = AudioFormat.Unknown.copy(
@@ -274,6 +423,7 @@ internal class LocalMusicImport(
             genres = tags.genre.takeIf { it.isNotBlank() }?.let { listOf(GenreMetadata(it, GenreDetails.Unknown)) }.orEmpty(),
             rawTags = emptyList(),
         )
+        return ProbedAudio(metadata, info.tags["cuesheet"])
     }
 
     private fun credit(name: String): ArtistCredit? = name.takeIf { it.isNotBlank() }?.let {
@@ -284,7 +434,13 @@ internal class LocalMusicImport(
 
     private fun String.tagNumber() = substringBefore('/').toIntOrNull()?.coerceAtLeast(0) ?: 0
 
-    private data class AudioSource(val uri: Uri, val name: String, val folder: String = "", val lyrics: Uri? = null)
+    private data class AudioSource(val uri: Uri, val name: String, val folder: String = "", val lyrics: Uri? = null) {
+        val path = if (folder.isEmpty()) name else "$folder/$name"
+    }
+
+    private data class CueFile(val sheet: CueSheet, val file: CueSheet.AudioFile, val name: String)
+
+    private data class ProbedAudio(val metadata: TrackMetadata, val embeddedCue: String?)
 
     private data class FileTags(
         val title: String = "",
@@ -303,7 +459,7 @@ internal class LocalMusicImport(
 
         val nativeTagNames = setOf(
             "title", "artist", "album", "album_artist", "genre", "date", "track", "disc",
-            "lyrics", "unsyncedlyrics", "syncedlyrics",
+            "lyrics", "unsyncedlyrics", "syncedlyrics", "cuesheet",
         )
 
         val audioExtensions = setOf(
@@ -315,13 +471,27 @@ internal class LocalMusicImport(
 
 internal const val MAX_LOCAL_TEXT_BYTES = 1_048_576
 
-internal fun readLocalText(context: Context, uri: Uri): String? =
+internal fun readLocalText(context: Context, uri: Uri, fallbackCharset: Charset? = null): String? =
     context.contentResolver.openInputStream(uri)?.use { stream ->
-        val bytes = stream.readNBytes(MAX_LOCAL_TEXT_BYTES + 1)
-        require(bytes.size <= MAX_LOCAL_TEXT_BYTES)
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8_192)
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            require(output.size() + count <= MAX_LOCAL_TEXT_BYTES)
+            output.write(buffer, 0, count)
+        }
+        val bytes = output.toByteArray()
         when {
             bytes.size >= 2 && ((bytes[0] == (-2).toByte() && bytes[1] == (-1).toByte()) ||
                 (bytes[0] == (-1).toByte() && bytes[1] == (-2).toByte())) -> bytes.toString(Charsets.UTF_16)
+            fallbackCharset != null -> {
+                try {
+                    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+                } catch (_: CharacterCodingException) {
+                    bytes.toString(fallbackCharset)
+                }
+            }
             else -> bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
         }
     }

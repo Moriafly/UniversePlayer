@@ -12,6 +12,7 @@ import android.util.Base64
 import androidx.core.net.toUri
 import com.moriafly.universeplayer.data.entity.Playlist
 import java.io.InputStreamReader
+import java.math.BigDecimal
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.ByteBuffer
@@ -20,6 +21,7 @@ import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -57,25 +59,33 @@ internal class LocalPlaylistFiles(
         val paths = SharedPlaylistPaths(context)
         val base = paths.forUri(uri)?.parent()
         val indexed = library.observeSongs().first().sortedBy(Song::startPositionMillis)
-        val byUri = indexed.distinctBy(Song::uri).associateBy { it.uri.toUri().normalizeScheme() }
+        val byUri = indexed.groupBy { it.uri.toUri().normalizeScheme() }
         val byDocument = indexed.mapNotNull { song ->
             paths.documentKey(song.uri.toUri())?.let { it to song }
-        }.distinctBy { it.first }.toMap()
+        }.groupBy({ it.first }, { it.second })
         val byPath = indexed.mapNotNull { song ->
-            paths.forUri(song.uri.toUri())?.let { it to song.id }
-        }.distinctBy { it.first }.toMap().toMutableMap()
+            paths.forUri(song.uri.toUri())?.let { it to song }
+        }.groupBy({ it.first }, { it.second })
+        val imported = mutableMapOf<StoragePath, UUID>()
 
         val tracks = linkedSetOf<UUID>()
         var missing = 0
-        for (entry in playlistFile.locations) {
+        for (entry in playlistFile.entries) {
             ensureActive()
-            val content = entry.takeIf { it.startsWith("content://", ignoreCase = true) }?.toUri()?.normalizeScheme()
-            val known = content?.let { byUri[it] ?: paths.documentKey(it)?.let(byDocument::get) }
-            val path = content?.let(paths::forUri) ?: paths.resolve(entry, base)
-            val found = known?.id ?: path?.let { location ->
-                byPath[location] ?: paths.readableAudio(location)?.let { audio ->
-                    importer.playlistEntry(audio, location.path.fileName.toString(), location.path.parent?.toString().orEmpty())
-                        ?.also { byPath[location] = it }
+            val trackUri = entry.location.toUri().normalizeScheme()
+            val path = paths.forUri(trackUri) ?: paths.resolve(entry.location, base)
+            val candidates = byUri[trackUri] ?: paths.documentKey(trackUri)?.let(byDocument::get) ?: path?.let(byPath::get)
+            val found = if (entry.hasRange) {
+                candidates?.firstOrNull(entry::matches)?.id
+            } else {
+                candidates?.firstOrNull()?.id ?: path?.let { location ->
+                    imported[location] ?: paths.readableAudio(location)?.let { audio ->
+                        importer.playlistEntry(
+                            audio,
+                            location.path.fileName.toString(),
+                            location.path.parent?.toString().orEmpty(),
+                        )?.also { imported[location] = it }
+                    }
                 }
             }
             if (found == null) {
@@ -109,6 +119,12 @@ internal class LocalPlaylistFiles(
                 val seconds = if (song.durationMillis > 0) song.durationMillis / 1_000 else -1
                 val label = listOf(song.artist, song.title).filter(String::isNotBlank).joinToString(" - ").m3uLabel()
                 appendLine("#EXTINF:$seconds,$label")
+                if ((song.isCueTrack || song.startPositionMillis > 0L) && song.durationMillis > 0L) {
+                    val start = song.startPositionMillis
+                    val end = start + song.durationMillis
+                    appendLine("#EXTVLCOPT:start-time=${BigDecimal.valueOf(start, 3).toPlainString()}")
+                    appendLine("#EXTVLCOPT:stop-time=${BigDecimal.valueOf(end, 3).toPlainString()}")
+                }
                 appendLine(location)
                 count++
             }
@@ -159,11 +175,23 @@ internal fun ByteArray.playlistFileRevision(): String =
 internal fun playlistFilename(name: String, fallback: String): String =
     name.replace(Regex("[\\\\/\\p{Cntrl}]"), "_").trim().ifBlank { fallback } + ".m3u8"
 
-internal data class M3u(val title: String?, val locations: List<String>) {
+internal data class M3uEntry(val location: String, val startMillis: Long? = null, val stopMillis: Long? = null) {
+    val hasRange: Boolean get() = startMillis != null || stopMillis != null
+
+    fun matches(song: Song): Boolean {
+        val start = startMillis ?: 0L
+        if (song.startPositionMillis != start) return false
+        return stopMillis == null || (song.durationMillis > 0 && song.startPositionMillis + song.durationMillis == stopMillis)
+    }
+}
+
+internal data class M3u(val title: String?, val entries: List<M3uEntry>) {
     companion object {
         fun parse(lines: Sequence<String>): M3u {
             var title: String? = null
-            val locations = buildList {
+            var startMillis: Long? = null
+            var stopMillis: Long? = null
+            val entries = buildList {
                 for (raw in lines) {
                     val line = raw.removePrefix("\uFEFF").trim()
                     when {
@@ -172,13 +200,23 @@ internal data class M3u(val title: String?, val locations: List<String>) {
                         line.startsWith("#PLAYLIST:", ignoreCase = true) -> {
                             title = line.substringAfter(':').trim().takeIf(String::isNotEmpty)
                         }
+                        line.startsWith("#EXTVLCOPT:start-time=", ignoreCase = true) -> startMillis = line.m3uMillis()
+                        line.startsWith("#EXTVLCOPT:stop-time=", ignoreCase = true) -> stopMillis = line.m3uMillis()
                         line.startsWith('#') -> Unit
-                        else -> add(line)
+                        else -> {
+                            add(M3uEntry(line, startMillis, stopMillis))
+                            startMillis = null
+                            stopMillis = null
+                        }
                     }
                 }
             }
-            return M3u(title, locations)
+            return M3u(title, entries)
         }
+
+        private fun String.m3uMillis(): Long? = substringAfter('=').trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it >= 0.0 && it <= Long.MAX_VALUE / 1_000.0 }
+            ?.let { (it * 1_000).roundToLong() }
     }
 }
 
