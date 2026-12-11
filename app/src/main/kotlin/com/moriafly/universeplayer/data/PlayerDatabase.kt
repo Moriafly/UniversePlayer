@@ -12,6 +12,8 @@ import com.moriafly.universeplayer.data.entity.Artist
 import com.moriafly.universeplayer.data.entity.AudioFile
 import com.moriafly.universeplayer.data.entity.AudioFileAlias
 import com.moriafly.universeplayer.data.entity.Genre
+import com.moriafly.universeplayer.data.entity.ListeningSession
+import com.moriafly.universeplayer.data.entity.ListeningSpan
 import com.moriafly.universeplayer.data.entity.RecentAudio
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
@@ -23,6 +25,7 @@ import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.PlaylistEntry
 import com.moriafly.universeplayer.data.entity.PlaylistSyncLink
 import com.moriafly.universeplayer.data.library.MusicLibraryDao
+import com.moriafly.universeplayer.data.library.ListeningHistoryDao
 import com.moriafly.universeplayer.data.playback.RecentAudioDao
 
 @Database(
@@ -44,19 +47,23 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
         Playlist::class,
         PlaylistEntry::class,
         PlaylistSyncLink::class,
+        ListeningSession::class,
+        ListeningSpan::class,
     ],
-    version = 5,
+    version = 6,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6),
     ],
     exportSchema = true,
 )
 internal abstract class PlayerDatabase : RoomDatabase() {
     abstract fun recentAudioDao(): RecentAudioDao
     abstract fun musicLibraryDao(): MusicLibraryDao
+    abstract fun listeningHistoryDao(): ListeningHistoryDao
 
     companion object {
         @Volatile
