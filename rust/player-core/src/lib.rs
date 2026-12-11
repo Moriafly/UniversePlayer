@@ -8,11 +8,27 @@ use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JDoubleArray, JIntArray, JLongArray, JObject, JString};
 use jni::sys::{jboolean, jint, jintArray, jlong, jstring};
 use std::error::Error;
+use std::ffi::{c_double, c_int};
+use std::mem::size_of;
 use std::slice;
 use usb::UsbOutput;
 use usbdac_core::{Dac, DeviceInfo};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+unsafe extern "C" {
+    fn up_stretch_tempo(
+        input: *const f32,
+        input_frames: c_int,
+        output: *mut f32,
+        output_frames: c_int,
+        rate: c_int,
+        channels: c_int,
+        initial_speed: c_double,
+        steady_frames: c_int,
+        ramp_frames: c_int,
+    ) -> c_int;
+}
 
 fn call<T: Default>(mut env: JNIEnv, run: impl FnOnce(&mut JNIEnv) -> Result<T>) -> T {
     match run(&mut env) {
@@ -30,6 +46,49 @@ fn integers(env: &mut JNIEnv, array: &JIntArray) -> Result<Vec<jint>> {
     let mut values = vec![0; env.get_array_length(array)? as usize];
     env.get_int_array_region(array, 0, &mut values)?;
     Ok(values)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_moriafly_universeplayer_playback_NativePlayer_stretchTempo(
+    env: JNIEnv,
+    _receiver: JObject,
+    input: JByteBuffer,
+    output: JByteBuffer,
+    sample_rate: jint,
+    channels: jint,
+    initial_speed: c_double,
+    steady_frames: jint,
+    ramp_frames: jint,
+) -> jint {
+    call(env, |env| {
+        if !(1..=2).contains(&channels) {
+            return Err("Tempo processing expects mono or stereo samples".into());
+        }
+        let stride = channels as usize * size_of::<f32>();
+        let input_bytes = env.get_direct_buffer_capacity(&input)?;
+        let output_bytes = env.get_direct_buffer_capacity(&output)?;
+        if input_bytes % stride != 0 || output_bytes % stride != 0 {
+            return Err("Tempo buffers must contain whole PCM frames".into());
+        }
+        let input_data = env.get_direct_buffer_address(&input)?.cast::<f32>();
+        let output_data = env.get_direct_buffer_address(&output)?.cast::<f32>();
+        if !input_data.is_aligned() || !output_data.is_aligned() {
+            return Err("Tempo buffers must be aligned for 32-bit PCM".into());
+        }
+        decoder::check(unsafe {
+            up_stretch_tempo(
+                input_data,
+                (input_bytes / stride).try_into()?,
+                output_data,
+                (output_bytes / stride).try_into()?,
+                sample_rate,
+                channels,
+                initial_speed,
+                steady_frames,
+                ramp_frames,
+            )
+        })
+    })
 }
 
 fn usb_info(

@@ -48,7 +48,8 @@ cd "$work_dir/objects"
   --extra-ldflags="--target=$target$api_level" \
   --disable-all --disable-autodetect --disable-network --disable-x86asm \
   --enable-static --disable-shared --enable-pic --enable-small \
-  --enable-version3 --enable-avformat --enable-avcodec --enable-avutil --enable-swresample \
+  --enable-version3 --enable-avformat --enable-avcodec --enable-avutil --enable-swresample --enable-avfilter \
+  --enable-filter=abuffer,abuffersink,atempo \
   --enable-protocol=fd \
   --enable-demuxer=aac,ac3,eac3,aiff,ape,caf,dsf,flac,iff,matroska,mov,mp3,mpegts,ogg,tta,wav,wv \
   --enable-parser=aac,ac3,flac,mpegaudio,opus,vorbis \
@@ -60,6 +61,6 @@ cd "$work_dir/objects"
 
 make -j "${FFMPEG_JOBS:-4}"
 make install-headers "INCDIR=$output_dir/include" "PKGCONFIGDIR=$work_dir/objects/pkgconfig"
-for library in avformat avcodec swresample avutil; do
+for library in avfilter avformat avcodec swresample avutil; do
   cp "lib$library/lib$library.a" "$output_dir/"
 done

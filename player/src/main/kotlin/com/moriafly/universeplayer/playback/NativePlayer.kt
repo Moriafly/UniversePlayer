@@ -21,6 +21,16 @@ internal object NativePlayer {
     external fun getDecoderReplayGain(handle: Long, levels: DoubleArray)
     external fun closeDecoder(handle: Long)
 
+    external fun stretchTempo(
+        input: ByteBuffer,
+        output: ByteBuffer,
+        sampleRateHz: Int,
+        channels: Int,
+        initialSpeed: Double,
+        steadyFrames: Int,
+        rampFrames: Int,
+    ): Int
+
     external fun usbPreflight(
         fd: Int,
         identity: IntArray,
