@@ -9,6 +9,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
+import com.moriafly.universeplayer.playback.MeasuredReplayGain
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -55,8 +56,39 @@ internal class TrackTagEditor(context: Context) {
             }.getOrDefault(false))
 
     suspend fun write(uri: Uri, extension: String, changes: TagChanges) = withContext(Dispatchers.IO) {
-        require(extension.length in 1..12 && extension.all { it.isLetterOrDigit() })
         val replacement = (changes.cover as? CoverEdit.Replace)?.let { readPicture(it.uri) }
+        writeFile(uri, extension) { copy ->
+            val fields = changes.fields.mapKeys { (field, _) -> field.property }
+            editCopy(copy, fields, changes.cover, replacement)
+        }
+        Unit
+    }
+
+    suspend fun writeReplayGain(
+        source: Uri,
+        writable: Uri,
+        extension: String,
+        expected: AudioFileStamp,
+        adjustment: MeasuredReplayGain,
+    ): Boolean = withContext(Dispatchers.IO) {
+        check(isSameDocument(source, writable))
+        fun verifyVersion() {
+            if (!expected.isKnown || resolver.audioFileStamp(source) != expected) throw AudioFileChanged()
+        }
+        verifyVersion()
+        writeFile(writable, extension, validate = ::verifyVersion) { copy ->
+            if (copy.length() != expected.sizeBytes) throw AudioFileChanged()
+            editCopy(copy, adjustment.fileTags(copy), CoverEdit.Keep, replacement = null)
+        }
+    }
+
+    private fun writeFile(
+        uri: Uri,
+        extension: String,
+        validate: () -> Unit = {},
+        edit: (File) -> Boolean,
+    ): Boolean {
+        require(extension.length in 1..12 && extension.all { it.isLetterOrDigit() })
         openForWrite(uri).use { target ->
             check(OsConstants.S_ISREG(Os.fstat(target.fileDescriptor).st_mode))
             val directory = Files.createTempDirectory(recoveryDirectory.toPath(), "tag-edit-").toFile()
@@ -68,7 +100,8 @@ internal class TrackTagEditor(context: Context) {
                     backup.outputStream().use { output -> input.copyTo(output) }
                 }
                 backup.copyTo(edited)
-                editCopy(edited, changes, replacement)
+                if (!edit(edited)) return false
+                validate()
                 check(backup.inputStream().use { it.digest() }.contentEquals(target.readFromStart { it.digest() })) {
                     "The audio file changed during editing"
                 }
@@ -86,6 +119,7 @@ internal class TrackTagEditor(context: Context) {
                     }
                     throw writeError
                 }
+                return true
             } finally {
                 if (keepBackup) edited.delete() else directory.deleteRecursively()
             }
@@ -104,17 +138,25 @@ internal class TrackTagEditor(context: Context) {
         throw TagWriteAccessRequired(error)
     }
 
-    private fun editCopy(file: File, changes: TagChanges, replacement: Picture?) {
-        if (changes.fields.isNotEmpty()) {
+    private fun editCopy(file: File, fields: Map<String, String>, cover: CoverEdit, replacement: Picture?): Boolean {
+        var updated = cover != CoverEdit.Keep
+        if (fields.isNotEmpty()) {
             val properties = file.useTagDescriptor { checkNotNull(TagLib.getMetadata(it, false)).propertyMap }
-            changes.fields.forEach { (field, value) ->
-                if (value.isBlank()) properties.remove(field.property)
-                else properties[field.property] = arrayOf(value)
+            val edits = fields.filter { (key, value) ->
+                val current = properties[key]
+                if (value.isBlank()) current != null else current?.singleOrNull() != value
             }
-            check(file.useTagDescriptor(writable = true) { TagLib.savePropertyMap(it, properties) })
+            if (edits.isNotEmpty()) {
+                edits.forEach { (key, value) ->
+                    if (value.isBlank()) properties.remove(key)
+                    else properties[key] = arrayOf(value)
+                }
+                check(file.useTagDescriptor(writable = true) { TagLib.savePropertyMap(it, properties) })
+                updated = true
+            }
         }
 
-        if (changes.cover != CoverEdit.Keep) {
+        if (cover != CoverEdit.Keep) {
             val pictures = file.useTagDescriptor(block = TagLib::getPictures)
             val front = pictures.indexOfFirst { it.pictureType == FRONT_COVER }.takeIf { it >= 0 }
                 ?: pictures.indices.firstOrNull()
@@ -129,12 +171,13 @@ internal class TrackTagEditor(context: Context) {
             }) { "The file format did not preserve the requested pictures" }
         }
 
-        if (changes.fields.isNotEmpty()) {
+        if (fields.isNotEmpty() && updated) {
             val saved = file.useTagDescriptor { checkNotNull(TagLib.getMetadata(it, false)).propertyMap }
-            check(changes.fields.all { (field, value) ->
-                saved[field.property]?.firstOrNull().orEmpty() == value
+            check(fields.all { (key, value) ->
+                if (value.isBlank()) saved[key].isNullOrEmpty() else saved[key]?.singleOrNull() == value
             }) { "The file format did not preserve the requested tags" }
         }
+        return updated
     }
 
     private fun readPicture(uri: Uri): Picture {
@@ -186,3 +229,4 @@ internal class TrackTagEditor(context: Context) {
 
 internal class OriginalAudioBackupRetained(cause: Throwable) : Exception(cause)
 internal class TagWriteAccessRequired(cause: Throwable) : Exception(cause)
+internal class AudioFileChanged : Exception()
