@@ -152,6 +152,7 @@ internal fun LibraryBrowser(
             songs = songs,
             currentId = currentId,
             actions = actions,
+            viewModel = viewModel,
             listState = listState,
             bottomPadding = bottomPadding,
             onBack = { onCollection(null) },

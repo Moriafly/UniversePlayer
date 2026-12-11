@@ -147,6 +147,7 @@
     <string name="sort_added">Date added</string>
     <string name="sort_duration">Duration</string>
     <string name="sort_descending">Descending</string>
+    <string name="sort_ascending">Ascending</string>
     <string name="lyric_size">Lyrics text size</string>
     <string name="keep_lyrics_awake">Keep screen on with lyrics</string>
     <string name="details">File details</string>

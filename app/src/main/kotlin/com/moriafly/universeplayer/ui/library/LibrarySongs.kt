@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -17,9 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moriafly.universeplayer.R
 import com.moriafly.universeplayer.data.library.Song
+import com.moriafly.universeplayer.data.settings.SongSort
+import com.moriafly.universeplayer.ui.component.ChoiceDialog
+import com.moriafly.universeplayer.ui.component.MenuAction
 import com.moriafly.universeplayer.ui.component.PlayerText
+import com.moriafly.universeplayer.ui.main.PlayerViewModel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
@@ -28,6 +34,7 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
 import java.util.UUID
@@ -37,12 +44,14 @@ internal fun LibrarySongs(
     songs: List<Song>,
     currentId: UUID?,
     actions: LibraryActions,
+    viewModel: PlayerViewModel,
     listState: LazyListState,
     bottomPadding: Dp,
     onBack: () -> Unit,
     onImport: () -> Unit,
 ) {
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var choosingOrder by rememberSaveable { mutableStateOf(false) }
     val visibleSongs = remember(songs, favoritesOnly) {
         if (favoritesOnly) songs.filter(Song::isFavorite) else songs
     }
@@ -81,6 +90,11 @@ internal fun LibrarySongs(
                     },
                 )
             }
+            SongsToolbarMenu(label = R.string.more, symbol = "ellipsis", itemCount = 3) { close ->
+                MenuAction(R.string.sort, close) { choosingOrder = true }
+                MenuAction(R.string.import_audio, close, onImport)
+                MenuAction(R.string.refresh_library, close, viewModel::refreshLibrary)
+            }
         },
     ) {
         item(key = "playback_actions") {
@@ -99,6 +113,10 @@ internal fun LibrarySongs(
             }
         }
         songItems(visibleSongs, currentId, actions, plainOptions = true)
+    }
+
+    if (choosingOrder) {
+        SongOrderPicker(viewModel, onDismiss = { choosingOrder = false })
     }
 }
 
@@ -150,6 +168,35 @@ private fun SongsPlaybackButtons(enabled: Boolean, onPlay: (shuffle: Boolean) ->
                 SfIcon("shuffle", null, tint = tint, size = 18.dp)
                 PlayerText(stringResource(R.string.shuffle), color = tint, maxLines = 1)
             }
+        }
+    }
+}
+
+@Composable
+private fun SongOrderPicker(viewModel: PlayerViewModel, onDismiss: () -> Unit) {
+    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    ChoiceDialog(R.string.sort, onDismiss) {
+        items(SongSort.entries, key = { it.name }) { order ->
+            GlasmioListRow(
+                title = stringResource(order.label),
+                showDisclosure = false,
+                trailing = if (preferences.sort == order) ({ SfIcon("checkmark", null) }) else null,
+                onClick = {
+                    viewModel.setPreferences(viewModel.preferences.value.copy(sort = order))
+                    onDismiss()
+                },
+            )
+        }
+        item(key = "sort_direction") {
+            GlasmioListRow(
+                title = stringResource(if (preferences.descending) R.string.sort_ascending else R.string.sort_descending),
+                showDisclosure = false,
+                onClick = {
+                    val current = viewModel.preferences.value
+                    viewModel.setPreferences(current.copy(descending = !current.descending))
+                    onDismiss()
+                },
+            )
         }
     }
 }

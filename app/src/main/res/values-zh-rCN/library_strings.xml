@@ -146,6 +146,7 @@
     <string name="sort_added">添加时间</string>
     <string name="sort_duration">时长</string>
     <string name="sort_descending">降序</string>
+    <string name="sort_ascending">升序</string>
     <string name="lyric_size">歌词字号</string>
     <string name="keep_lyrics_awake">显示歌词时保持亮屏</string>
     <string name="details">文件详情</string>
