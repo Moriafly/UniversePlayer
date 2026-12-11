@@ -1,0 +1,10 @@
+<resources>
+    <string name="convolution_reverb">卷积混响</string>
+    <string name="impulse_response">脉冲响应</string>
+    <string name="impulse_response_select">选择最长 6 秒的本地音频文件</string>
+    <string name="impulse_response_loading">正在读取脉冲响应…</string>
+    <string name="impulse_response_clear">移除脉冲响应</string>
+    <string name="impulse_response_failed">无法更新脉冲响应。请选择最长 6 秒的可读取音频文件</string>
+    <string name="convolution_mix">湿声比例</string>
+    <string name="convolution_pcm_only">卷积混响作用于 Android PCM 输出</string>
+</resources>

@@ -1,0 +1,10 @@
+<resources>
+    <string name="convolution_reverb">Convolution reverb</string>
+    <string name="impulse_response">Impulse response</string>
+    <string name="impulse_response_select">Choose a local audio file up to 6 seconds</string>
+    <string name="impulse_response_loading">Reading impulse response…</string>
+    <string name="impulse_response_clear">Remove impulse response</string>
+    <string name="impulse_response_failed">Couldn’t update the impulse response. Choose a readable audio file up to 6 seconds</string>
+    <string name="convolution_mix">Wet mix</string>
+    <string name="convolution_pcm_only">Convolution reverb is available with Android PCM output</string>
+</resources>
