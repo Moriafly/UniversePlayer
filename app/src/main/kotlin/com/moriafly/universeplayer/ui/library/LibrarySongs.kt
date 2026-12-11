@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -15,6 +16,9 @@ import com.moriafly.universeplayer.data.library.Song
 import com.moriafly.universeplayer.ui.component.PlayerText
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
+import io.github.neoruaa.glasmio.core.systemGray5
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import java.util.UUID
@@ -60,15 +64,33 @@ internal fun LibrarySongs(
 
 @Composable
 private fun SongsPlaybackButtons(enabled: Boolean, onPlay: (shuffle: Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = IosPageHorizontalPadding, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val colors = GlasmioTheme.colors
+    val tint = if (enabled) colors.accent else colors.tertiaryContent
+    CompositionLocalProvider(
+        LocalGlassAppearance provides GlasmioTheme.appearance.copy(reduceTransparency = true),
     ) {
-        GlasmioButton(onClick = { onPlay(false) }, modifier = Modifier.weight(1f), enabled = enabled) {
-            PlayerText(stringResource(R.string.play))
-        }
-        GlasmioButton(onClick = { onPlay(true) }, modifier = Modifier.weight(1f), enabled = enabled) {
-            PlayerText(stringResource(R.string.shuffle))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = IosPageHorizontalPadding, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GlasmioButton(
+                onClick = { onPlay(false) },
+                modifier = Modifier.weight(1f),
+                enabled = enabled,
+                navigationSurfaceColor = colors.systemGray5,
+            ) {
+                SfIcon("play.fill", null, tint = tint, size = 18.dp)
+                PlayerText(stringResource(R.string.play), color = tint, maxLines = 1)
+            }
+            GlasmioButton(
+                onClick = { onPlay(true) },
+                modifier = Modifier.weight(1f),
+                enabled = enabled,
+                navigationSurfaceColor = colors.systemGray5,
+            ) {
+                SfIcon("shuffle", null, tint = tint, size = 18.dp)
+                PlayerText(stringResource(R.string.shuffle), color = tint, maxLines = 1)
+            }
         }
     }
 }
