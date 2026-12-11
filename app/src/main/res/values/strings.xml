@@ -16,6 +16,7 @@
     <string name="playback_channels">%1$d ch</string>
     <string name="system_output_failed">Unable to play through Android audio output</string>
     <string name="audio_focus_failed">Audio output is in use by another app</string>
+    <string name="waiting_for_audio_focus">Waiting for other audio to finish</string>
     <string name="usb_dac_missing">Connect a USB DAC for this DSD output</string>
     <string name="usb_dac_multiple">Leave one USB DAC connected</string>
     <string name="usb_dac_permission_denied">USB DAC permission was denied</string>

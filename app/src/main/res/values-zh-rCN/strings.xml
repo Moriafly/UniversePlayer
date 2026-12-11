@@ -12,6 +12,7 @@
     <string name="playback_channels">%1$d 声道</string>
     <string name="system_output_failed">无法通过 Android 系统输出播放</string>
     <string name="audio_focus_failed">音频输出正被其他应用占用</string>
+    <string name="waiting_for_audio_focus">正在等待其他音频结束</string>
     <string name="usb_dac_missing">此 DSD 输出需要连接 USB DAC</string>
     <string name="usb_dac_multiple">请只连接一台 USB DAC</string>
     <string name="usb_dac_permission_denied">未获得 USB DAC 访问权限</string>
