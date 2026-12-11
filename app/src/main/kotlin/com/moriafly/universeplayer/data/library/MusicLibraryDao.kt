@@ -10,12 +10,14 @@ import com.moriafly.universeplayer.data.entity.AlbumArtist
 import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.Artist
 import com.moriafly.universeplayer.data.entity.AudioFile
+import com.moriafly.universeplayer.data.entity.AudioFileAlias
 import com.moriafly.universeplayer.data.entity.Genre
 import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.PlaylistEntry
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
+import com.moriafly.universeplayer.data.entity.TrackRedirect
 import com.moriafly.universeplayer.data.entity.TrackTag
 import com.moriafly.universeplayer.data.entity.TrackUserState
 import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
@@ -267,6 +269,54 @@ internal interface MusicLibraryDao {
 
     @Query("SELECT * FROM audio_files WHERE uri = :uri")
     suspend fun findAudioFile(uri: String): AudioFile?
+
+    @Query(
+        """
+        SELECT * FROM audio_files
+        WHERE id NOT IN (SELECT audioFileId FROM audio_file_aliases)
+        ORDER BY (SELECT MIN(addedAtEpochMillis) FROM tracks WHERE audioFileId = audio_files.id), id
+        """,
+    )
+    suspend fun getFilesWithoutAliases(): List<AudioFile>
+
+    @Query(
+        """
+        SELECT * FROM audio_files
+        WHERE id IN (SELECT audioFileId FROM audio_file_aliases WHERE uri IN (:uris))
+        ORDER BY (SELECT MIN(addedAtEpochMillis) FROM tracks WHERE audioFileId = audio_files.id), id
+        """,
+    )
+    suspend fun getFilesForAliases(uris: List<String>): List<AudioFile>
+
+    @Upsert
+    suspend fun upsertAudioFileAliases(aliases: List<AudioFileAlias>)
+
+    @Query("UPDATE audio_file_aliases SET audioFileId = :target WHERE audioFileId = :source")
+    suspend fun moveAudioFileAliases(source: UUID, target: UUID)
+
+    @Query("SELECT * FROM tracks WHERE audioFileId = :audioFileId ORDER BY addedAtEpochMillis, id")
+    suspend fun getTracksForFile(audioFileId: UUID): List<Track>
+
+    @Query("SELECT * FROM playlist_entries WHERE trackId = :trackId")
+    suspend fun getPlaylistEntriesForTrack(trackId: UUID): List<PlaylistEntry>
+
+    @Query("SELECT trackId FROM track_redirects WHERE oldTrackId = :id")
+    suspend fun getTrackRedirect(id: UUID): UUID?
+
+    @Query("SELECT oldTrackId FROM track_redirects WHERE trackId = :id ORDER BY oldTrackId")
+    suspend fun getPreviousTrackIds(id: UUID): List<UUID>
+
+    @Query("SELECT * FROM track_redirects")
+    fun observeTrackRedirects(): Flow<List<TrackRedirect>>
+
+    @Upsert
+    suspend fun upsertTrackRedirect(redirect: TrackRedirect)
+
+    @Query("UPDATE track_redirects SET trackId = :target WHERE trackId = :source")
+    suspend fun moveTrackRedirects(source: UUID, target: UUID)
+
+    @Query("DELETE FROM audio_files WHERE id = :id")
+    suspend fun deleteAudioFileById(id: UUID)
 
     @Query(
         """

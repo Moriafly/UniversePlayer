@@ -10,11 +10,13 @@ import com.moriafly.universeplayer.data.entity.AlbumArtist
 import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.Artist
 import com.moriafly.universeplayer.data.entity.AudioFile
+import com.moriafly.universeplayer.data.entity.AudioFileAlias
 import com.moriafly.universeplayer.data.entity.Genre
 import com.moriafly.universeplayer.data.entity.RecentAudio
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
+import com.moriafly.universeplayer.data.entity.TrackRedirect
 import com.moriafly.universeplayer.data.entity.TrackTag
 import com.moriafly.universeplayer.data.entity.TrackUserState
 import com.moriafly.universeplayer.data.entity.Playlist
@@ -26,6 +28,7 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
     entities = [
         RecentAudio::class,
         AudioFile::class,
+        AudioFileAlias::class,
         Track::class,
         Album::class,
         Artist::class,
@@ -36,12 +39,14 @@ import com.moriafly.universeplayer.data.playback.RecentAudioDao
         TrackGenre::class,
         TrackTag::class,
         TrackUserState::class,
+        TrackRedirect::class,
         Playlist::class,
         PlaylistEntry::class,
     ],
-    version = 2,
+    version = 3,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
     ],
     exportSchema = true,
 )

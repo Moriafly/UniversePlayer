@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.moriafly.universeplayer.data.PlayerDatabase
+import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.TrackUserState
 import com.moriafly.universeplayer.data.metadata.AlbumTags
 import com.moriafly.universeplayer.data.metadata.ArtistCreditRole
@@ -16,6 +17,7 @@ import com.moriafly.universeplayer.data.metadata.GenreDetails
 import com.moriafly.universeplayer.data.metadata.ReplayGain
 import com.moriafly.universeplayer.data.metadata.TagState
 import com.moriafly.universeplayer.data.metadata.TrackTags
+import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -148,6 +150,65 @@ class MusicLibraryRepositoryTest {
         assertTrue(library.removeAudioFile(first.audioUri))
         assertFalse(library.removeAudioFile(first.audioUri))
         assertTrue(library.getTracks(after = null, limit = 10).isEmpty())
+    }
+
+    @Test
+    fun reconcilingExistingAliasesPreservesPlaylistsAndUserState() = runBlocking {
+        val retained = library.indexTrack(metadata("document.flac").copy(
+            tags = TrackTags.Unknown.copy(synchronizedLyrics = "[00:01]Folder sidecar"),
+        ))
+        val duplicateMetadata = metadata("media.flac")
+        val duplicate = library.indexTrack(duplicateMetadata)
+        val differentSegment = library.indexTrack(duplicateMetadata.copy(startPositionMillis = 14_000))
+        val otherFile = library.indexTrack(metadata("another.flac"))
+        val retainedFile = checkNotNull(library.getTrack(retained)).audioFileId
+        val duplicateFile = checkNotNull(library.getTrack(duplicate)).audioFileId
+        library.recordPlay(retained)
+        library.toggleFavorite(duplicate)
+        library.recordPlay(duplicate)
+        library.recordPlay(duplicate)
+        val playlist = Playlist(UUID.randomUUID(), "Local mix")
+        library.createPlaylist(playlist, listOf(duplicate))
+        library.addToPlaylist(playlist.id, listOf(otherFile, retained))
+
+        val sharedAlias = "content://media/external_primary/file/50?catalog=baseline"
+        library.registerExistingFileAliases(retainedFile, listOf("content://library/document/document.flac", sharedAlias))
+        library.registerExistingFileAliases(duplicateFile, listOf("content://library/document/media.flac", sharedAlias))
+
+        assertEquals(setOf(retained, differentSegment, otherFile), library.observeSongs().first().map { it.id }.toSet())
+        assertEquals(retained, library.resolveTrackId(duplicate))
+        assertEquals(listOf(duplicate), library.getPreviousTrackIds(retained))
+        assertEquals(retainedFile, library.getTrack(differentSegment)?.audioFileId)
+        assertEquals(14_000L, library.getTrack(differentSegment)?.startPositionMillis)
+        val state = checkNotNull(library.observeTrackUserState(retained).first())
+        assertTrue(state.isFavorite)
+        assertEquals(3L, state.playCount)
+        assertEquals(listOf(retained, otherFile), library.observePlaylistEntries().first().map { it.trackId })
+        assertEquals("[00:01]Folder sidecar", library.getTrack(retained)?.synchronizedLyrics)
+
+        library.recordPlay(duplicate)
+        assertEquals(4L, library.observeTrackUserState(retained).first()?.playCount)
+    }
+
+    @Test
+    fun aliasesKeepTrackIdentityWhenPlaybackMovesToAnotherSource() = runBlocking {
+        val sharedAlias = "content://media/external_primary/file/73?catalog=baseline"
+        val document = metadata("folder.flac").copy(
+            fileDetails = AudioFileDetails.Unknown.copy(displayName = "folder.flac", relativePath = "Music/One"),
+            tags = TrackTags.Unknown.copy(synchronizedLyrics = "[00:01]Folder sidecar"),
+        )
+        val media = metadata("scan.flac").copy(
+            fileDetails = AudioFileDetails.Unknown.copy(displayName = "scan.flac"),
+        )
+        val id = library.indexTrack(document, listOf(document.audioUri, sharedAlias))
+
+        val aliases = listOf(media.audioUri, sharedAlias)
+        assertEquals(id, library.indexTrack(media, aliases, preferredUri = document.audioUri, keepSyncedLyrics = true))
+        assertEquals(document.audioUri, library.observeSongs().first().single().uri)
+        assertEquals("Music/One", library.observeSongs().first().single().folder)
+        assertEquals(id, library.indexTrack(media, aliases, preferredUri = media.audioUri, keepSyncedLyrics = true))
+        assertEquals(media.audioUri, library.observeSongs().first().single().uri)
+        assertEquals("[00:01]Folder sidecar", library.getTrack(id)?.synchronizedLyrics)
     }
 
     @Test

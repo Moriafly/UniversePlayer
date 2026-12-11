@@ -5,11 +5,13 @@ import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.entity.AlbumArtist
 import com.moriafly.universeplayer.data.entity.AlbumTrack
 import com.moriafly.universeplayer.data.entity.AudioFile
+import com.moriafly.universeplayer.data.entity.AudioFileAlias
 import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.entity.PlaylistEntry
 import com.moriafly.universeplayer.data.entity.Track
 import com.moriafly.universeplayer.data.entity.TrackArtist
 import com.moriafly.universeplayer.data.entity.TrackGenre
+import com.moriafly.universeplayer.data.entity.TrackRedirect
 import com.moriafly.universeplayer.data.entity.TrackTag
 import com.moriafly.universeplayer.data.entity.TrackUserState
 import com.moriafly.universeplayer.data.metadata.ArtistDetails
@@ -28,6 +30,11 @@ internal class MusicLibraryRepository(
     fun observeSongGenres() = dao.observeSongGenres()
     fun observePlaylists() = dao.observePlaylists()
     fun observePlaylistEntries() = dao.observePlaylistEntries()
+    fun observeTrackRedirects() = dao.observeTrackRedirects()
+
+    suspend fun resolveTrackId(id: UUID): UUID = dao.getTrackRedirect(id) ?: id
+
+    suspend fun getPreviousTrackIds(id: UUID): List<UUID> = dao.getPreviousTrackIds(id)
 
     suspend fun savePlaylist(playlist: Playlist) = dao.savePlaylist(playlist)
     suspend fun deletePlaylist(id: UUID) = dao.deletePlaylist(id)
@@ -35,16 +42,17 @@ internal class MusicLibraryRepository(
     suspend fun addToPlaylist(playlistId: UUID, trackIds: List<UUID>) = database.withTransaction {
         var position = dao.nextPlaylistPosition(playlistId)
         for (id in trackIds) {
-            dao.addPlaylistEntry(PlaylistEntry(playlistId, id, position++))
+            dao.addPlaylistEntry(PlaylistEntry(playlistId, resolveTrackId(id), position++))
         }
     }
 
     suspend fun removeFromPlaylist(playlistId: UUID, trackId: UUID) =
-        dao.removePlaylistEntry(playlistId, trackId)
+        dao.removePlaylistEntry(playlistId, resolveTrackId(trackId))
 
     suspend fun movePlaylistEntry(playlistId: UUID, trackId: UUID, offset: Int) = database.withTransaction {
         val entries = dao.getPlaylistEntries(playlistId)
-        val index = entries.indexOfFirst { it.trackId == trackId }
+        val currentId = resolveTrackId(trackId)
+        val index = entries.indexOfFirst { it.trackId == currentId }
         val target = index + offset
         if (index !in entries.indices || target !in entries.indices || index == target) return@withTransaction
         val sourceEntry = entries[index]
@@ -63,7 +71,7 @@ internal class MusicLibraryRepository(
     }
 
     private suspend fun insertPlaylistTracks(playlistId: UUID, trackIds: List<UUID>) {
-        val entries = trackIds.distinct()
+        val entries = trackIds.map { resolveTrackId(it) }.distinct()
         entries.forEachIndexed { index, id ->
             dao.addPlaylistEntry(PlaylistEntry(playlistId, id, index.toLong()))
         }
@@ -84,9 +92,10 @@ internal class MusicLibraryRepository(
         id: UUID,
         update: TrackUserState.() -> TrackUserState,
     ) = database.withTransaction {
-        if (dao.getTrack(id) == null) return@withTransaction
-        val state = dao.getTrackUserState(id) ?: TrackUserState(
-            trackId = id,
+        val trackId = resolveTrackId(id)
+        if (dao.getTrack(trackId) == null) return@withTransaction
+        val state = dao.getTrackUserState(trackId) ?: TrackUserState(
+            trackId = trackId,
             isFavorite = false,
             rating = 0,
             playCount = 0,
@@ -114,7 +123,7 @@ internal class MusicLibraryRepository(
         }
     }
 
-    suspend fun getTrack(trackId: UUID) = dao.getTrack(trackId)
+    suspend fun getTrack(trackId: UUID) = dao.getTrack(resolveTrackId(trackId))
 
     suspend fun getAudioFile(audioFileId: UUID) = dao.getAudioFile(audioFileId)
 
@@ -146,21 +155,40 @@ internal class MusicLibraryRepository(
 
     suspend fun saveTrackUserState(state: TrackUserState) = dao.upsertTrackUserState(state)
 
-    suspend fun indexTrack(metadata: TrackMetadata): UUID = database.withTransaction {
-        val audioFileId = indexAudioFile(metadata)
+    suspend fun getFilesWithoutAliases() = dao.getFilesWithoutAliases()
+
+    suspend fun getFilesForAliases(uris: List<String>) = dao.getFilesForAliases(uris)
+
+    suspend fun registerExistingFileAliases(fileId: UUID, aliases: List<String>) = database.withTransaction {
+        val file = dao.getAudioFile(fileId) ?: return@withTransaction
+        val known = dao.getFilesForAliases(aliases)
+        val retained = known.firstOrNull() ?: file
+        mergeFilesInto(retained, known + file)
+        dao.upsertAudioFileAliases(aliases.map { AudioFileAlias(it, retained.id) })
+    }
+
+    suspend fun indexTrack(
+        metadata: TrackMetadata,
+        aliases: List<String> = emptyList(),
+        preferredUri: String = metadata.audioUri,
+        keepSyncedLyrics: Boolean = false,
+    ): UUID = database.withTransaction {
+        val audioFileId = indexAudioFile(metadata, aliases, preferredUri)
         val existing = dao.findTrackCursor(
             audioFileId = audioFileId,
             sourceStreamIndex = metadata.sourceStreamIndex,
             startPositionMillis = metadata.startPositionMillis,
         )
         val trackId = existing?.trackId ?: UUID.randomUUID()
-        dao.upsertTrack(
-            metadata.toTrack(
-                id = trackId,
-                audioFileId = audioFileId,
-                addedAtEpochMillis = existing?.addedAtEpochMillis ?: System.currentTimeMillis(),
-            )
+        val track = metadata.toTrack(
+            id = trackId,
+            audioFileId = audioFileId,
+            addedAtEpochMillis = existing?.addedAtEpochMillis ?: System.currentTimeMillis(),
         )
+        val savedLyrics = if (keepSyncedLyrics && existing != null && track.synchronizedLyrics.isBlank()) {
+            dao.getTrack(trackId)?.synchronizedLyrics.orEmpty()
+        } else track.synchronizedLyrics
+        dao.upsertTrack(track.copy(synchronizedLyrics = savedLyrics))
 
         val albumPlacement = metadata.albumPlacement
         if (albumPlacement == null) {
@@ -223,16 +251,72 @@ internal class MusicLibraryRepository(
 
     suspend fun removeAudioFile(uri: String): Boolean = dao.deleteAudioFile(uri) > 0
 
-    private suspend fun indexAudioFile(metadata: TrackMetadata): UUID {
-        val existing = dao.findAudioFile(metadata.audioUri)
+    private suspend fun indexAudioFile(
+        metadata: TrackMetadata,
+        aliases: List<String>,
+        preferredUri: String,
+    ): UUID {
+        val exact = dao.findAudioFile(metadata.audioUri)
+        val known = if (aliases.isEmpty()) emptyList() else dao.getFilesForAliases(aliases)
+        val existing = known.firstOrNull() ?: exact
         if (existing != null && metadata.fileDetails == AudioFileDetails.Unknown) {
             return existing.id
         }
-        val audioFile = metadata.toAudioFile(existing?.id ?: UUID.randomUUID())
+        if (existing != null) mergeFilesInto(existing, known + listOfNotNull(exact))
+        val preferred = known.firstOrNull { it.uri == preferredUri }
+        val audioFile = metadata.toAudioFile(existing?.id ?: UUID.randomUUID()).let { indexed ->
+            if (preferred != null && preferred.uri != indexed.uri) {
+                indexed.copy(
+                    uri = preferred.uri,
+                    sourceAuthority = preferred.sourceAuthority,
+                    documentId = preferred.documentId,
+                    relativePath = preferred.relativePath.ifBlank { indexed.relativePath },
+                )
+            } else indexed
+        }
         if (audioFile != existing) {
             dao.upsertAudioFile(audioFile)
         }
+        if (aliases.isNotEmpty()) dao.upsertAudioFileAliases(aliases.map { AudioFileAlias(it, audioFile.id) })
         return audioFile.id
+    }
+
+    private suspend fun mergeFilesInto(retained: AudioFile, candidates: List<AudioFile>) {
+        for (duplicate in candidates.distinctBy(AudioFile::id)) {
+            if (duplicate.id == retained.id) continue
+            for (track in dao.getTracksForFile(duplicate.id)) {
+                val overlapping = dao.findTrackCursor(retained.id, track.sourceStreamIndex, track.startPositionMillis)
+                if (overlapping == null) {
+                    dao.upsertTrack(track.copy(audioFileId = retained.id))
+                } else {
+                    mergeTrackInto(track, checkNotNull(dao.getTrack(overlapping.trackId)))
+                }
+            }
+            dao.moveAudioFileAliases(duplicate.id, retained.id)
+            dao.deleteAudioFileById(duplicate.id)
+        }
+    }
+
+    private suspend fun mergeTrackInto(duplicate: Track, retained: Track) {
+        dao.upsertTrack(
+            retained.copy(
+                addedAtEpochMillis = minOf(retained.addedAtEpochMillis, duplicate.addedAtEpochMillis),
+                lyrics = retained.lyrics.ifBlank { duplicate.lyrics },
+                synchronizedLyrics = retained.synchronizedLyrics.ifBlank { duplicate.synchronizedLyrics },
+            ),
+        )
+        val existing = dao.getPlaylistEntriesForTrack(retained.id).associateBy(PlaylistEntry::playlistId)
+        val memberships = dao.getPlaylistEntriesForTrack(duplicate.id).map { entry ->
+            val current = existing[entry.playlistId]
+            entry.copy(trackId = retained.id, position = minOf(entry.position, current?.position ?: entry.position))
+        }
+        dao.updatePlaylistEntries(memberships)
+        val sourceState = dao.getTrackUserState(duplicate.id)
+        if (sourceState != null) {
+            dao.upsertTrackUserState(mergeUserState(retained.id, dao.getTrackUserState(retained.id), sourceState))
+        }
+        dao.moveTrackRedirects(duplicate.id, retained.id)
+        dao.upsertTrackRedirect(TrackRedirect(duplicate.id, retained.id))
     }
 
     private suspend fun indexAlbum(metadata: AlbumMetadata): UUID {
@@ -284,3 +368,30 @@ internal class MusicLibraryRepository(
         return row.id
     }
 }
+
+private fun mergeUserState(
+    id: UUID,
+    retained: TrackUserState?,
+    duplicate: TrackUserState,
+): TrackUserState {
+    if (retained == null) return duplicate.copy(trackId = id)
+    val earliestPlay = listOf(retained.firstPlayedAtEpochMillis, duplicate.firstPlayedAtEpochMillis)
+        .filter { it > 0 }.minOrNull() ?: 0
+    val latestPlay = maxOf(retained.lastPlayedAtEpochMillis, duplicate.lastPlayedAtEpochMillis)
+    return retained.copy(
+        isFavorite = retained.isFavorite || duplicate.isFavorite,
+        rating = retained.rating.takeIf { it > 0 } ?: duplicate.rating,
+        playCount = retained.playCount.combineCount(duplicate.playCount),
+        skipCount = retained.skipCount.combineCount(duplicate.skipCount),
+        cumulativePlayedMillis = retained.cumulativePlayedMillis.combineCount(duplicate.cumulativePlayedMillis),
+        firstPlayedAtEpochMillis = earliestPlay,
+        lastPlayedAtEpochMillis = latestPlay,
+        lastSkippedAtEpochMillis = maxOf(retained.lastSkippedAtEpochMillis, duplicate.lastSkippedAtEpochMillis),
+        resumePositionMillis = if (duplicate.lastPlayedAtEpochMillis > retained.lastPlayedAtEpochMillis) {
+            duplicate.resumePositionMillis
+        } else retained.resumePositionMillis,
+        notes = listOf(retained.notes, duplicate.notes).filter(String::isNotBlank).distinct().joinToString("\n\n"),
+    )
+}
+
+private fun Long.combineCount(other: Long): Long = this + other.coerceAtMost(Long.MAX_VALUE - this)
