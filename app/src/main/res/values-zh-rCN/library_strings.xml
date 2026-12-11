@@ -394,4 +394,10 @@
     <plurals name="duplicate_marked">
         <item quantity="other">%d 个版本待移除</item>
     </plurals>
+    <string name="rate_song">歌曲评分</string>
+    <string name="song_rating">评分</string>
+    <string name="song_rating_none">不评分</string>
+    <plurals name="song_rating_stars">
+        <item quantity="other">%d 星</item>
+    </plurals>
 </resources>

@@ -406,4 +406,11 @@
         <item quantity="one">%d version marked for removal</item>
         <item quantity="other">%d versions marked for removal</item>
     </plurals>
+    <string name="rate_song">Rate song</string>
+    <string name="song_rating">Rating</string>
+    <string name="song_rating_none">No rating</string>
+    <plurals name="song_rating_stars">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
 </resources>

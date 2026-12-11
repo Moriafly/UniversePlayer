@@ -193,6 +193,26 @@ class MusicLibraryRepositoryTest {
     }
 
     @Test
+    fun songRatingCanBeChangedAndClearedWithoutChangingOtherUserState() = runBlocking {
+        val id = library.indexTrack(metadata("rated.flac"))
+        assertEquals(0, library.observeSongs().first().single().rating)
+
+        library.toggleFavorite(id)
+        library.recordPlay(id)
+        library.setRating(id, 100)
+        assertEquals(100, library.observeSongs().first().single().rating)
+
+        library.setRating(id, 40)
+        assertEquals(40, library.observeSongs().first().single().rating)
+
+        library.setRating(id, 0)
+        val song = library.observeSongs().first().single()
+        assertEquals(0, song.rating)
+        assertTrue(song.isFavorite)
+        assertEquals(1L, song.playCount)
+    }
+
+    @Test
     fun distinguishesSameTitleReleasesAndCreditRolesWhileOrderingDiscs() = runBlocking {
         val compiler = credit(
             identityKey = "artist:compilation",

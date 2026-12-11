@@ -27,6 +27,7 @@ internal enum class SongSort(@StringRes val label: Int) {
     ALBUM(R.string.sort_album),
     ADDED(R.string.sort_added),
     DURATION(R.string.sort_duration),
+    RATING(R.string.song_rating),
 }
 
 internal data class LibraryPreferences(

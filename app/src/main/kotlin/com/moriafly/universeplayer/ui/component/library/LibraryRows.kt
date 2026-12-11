@@ -31,6 +31,7 @@ import java.util.UUID
 internal class LibraryActions(
     val play: (List<Song>, Int, Boolean) -> Unit,
     val favorite: (Song) -> Unit,
+    val rate: (UUID) -> Unit,
     val queue: (Song, Boolean) -> Unit,
     val playInNewQueue: ((List<Song>, Int) -> Unit)?,
     val addToSavedQueue: ((Song) -> Unit)?,
@@ -46,6 +47,7 @@ internal fun sortLibrary(songs: List<Song>, sort: SongSort, descending: Boolean)
         SongSort.ALBUM -> compareBy(String.CASE_INSENSITIVE_ORDER, Song::album)
         SongSort.ADDED -> compareBy(Song::addedAtEpochMillis)
         SongSort.DURATION -> compareBy(Song::durationMillis)
+        SongSort.RATING -> compareBy(Song::rating)
     }.thenBy(String.CASE_INSENSITIVE_ORDER, Song::title).thenBy(Song::id)
     return songs.sortedWith(if (descending) order.reversed() else order)
 }
@@ -79,11 +81,12 @@ internal fun LazyListScope.songItems(
         SongRow(song, { actions.play(songs, index, false) }, song.id == currentId) {
             val extraQueueActions = listOfNotNull(actions.playInNewQueue, actions.addToSavedQueue).size
             OptionsMenu(
-                itemCount = 6 + extraQueueActions + (if (remove == null) 0 else 1) +
+                itemCount = 7 + extraQueueActions + (if (remove == null) 0 else 1) +
                     (if (move != null && index > 0) 1 else 0) + (if (move != null && index < songs.lastIndex) 1 else 0),
                 plainAnchor = true,
             ) { close ->
                 MenuAction(if (song.isFavorite) R.string.unfavorite else R.string.favorite, close) { actions.favorite(song) }
+                MenuAction(R.string.rate_song, close) { actions.rate(song.id) }
                 MenuAction(R.string.play_next, close) { actions.queue(song, true) }
                 MenuAction(R.string.play_later, close) { actions.queue(song, false) }
                 actions.playInNewQueue?.let { play ->

@@ -201,6 +201,8 @@ internal class MusicLibraryRepository(
 
     suspend fun toggleFavorite(id: UUID) = updateUserState(id) { copy(isFavorite = !isFavorite) }
 
+    suspend fun setRating(id: UUID, rating: Int) = updateUserState(id) { copy(rating = rating) }
+
     suspend fun recordPlay(id: UUID) = updateUserState(id) {
         val now = System.currentTimeMillis().coerceAtLeast(lastPlayedAtEpochMillis)
         copy(

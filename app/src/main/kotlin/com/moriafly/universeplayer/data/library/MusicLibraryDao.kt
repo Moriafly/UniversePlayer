@@ -52,7 +52,7 @@ private const val SONGS_WITH_USER_STATE = """
         COALESCE(track_user_state.isFavorite, 0) AS isFavorite,
         COALESCE(track_user_state.lastPlayedAtEpochMillis, 0) AS lastPlayedAtEpochMillis,
         COALESCE(track_user_state.playCount, 0) AS playCount,
-        audio_files.displayName AS fileName,
+        COALESCE(track_user_state.rating, 0) AS rating, audio_files.displayName AS fileName,
         EXISTS(SELECT 1 FROM track_tags
             WHERE trackId = tracks.id AND namespace = '$CueTagNamespace' AND name = '$CueTrackNumberTag') AS isCueTrack,
         audio_files.scannedAtEpochMillis AS artworkRevision,
@@ -92,6 +92,7 @@ internal data class Song(
     val lastPlayedAtEpochMillis: Long,
     val playCount: Long,
     val artworkRevision: Long,
+    val rating: Int = 0,
     val fileName: String = "",
     val isCueTrack: Boolean = false,
     val bitRateBps: Long = 0,

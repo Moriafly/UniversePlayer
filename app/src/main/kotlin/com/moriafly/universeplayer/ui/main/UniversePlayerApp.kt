@@ -81,6 +81,7 @@ import com.moriafly.universeplayer.ui.component.PlayerText
 import com.moriafly.universeplayer.ui.component.label
 import com.moriafly.universeplayer.ui.component.library.LibraryActions
 import com.moriafly.universeplayer.ui.component.library.SongDetails
+import com.moriafly.universeplayer.ui.component.library.SongRatingPicker
 import com.moriafly.universeplayer.ui.component.library.sortLibrary
 import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerViewModel
 import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsEditorScreen
@@ -247,6 +248,7 @@ private fun LibraryApp(
     var deletingPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var selectingPlaylist by remember { mutableStateOf<Song?>(null) }
     var details by remember { mutableStateOf<Song?>(null) }
+    var ratingTrackId by rememberSaveable { mutableStateOf<UUID?>(null) }
     var newQueue by remember { mutableStateOf<Pair<List<Song>, Int>?>(null) }
     var namedQueueSong by remember { mutableStateOf<Song?>(null) }
     var creatingQueue by remember { mutableStateOf(false) }
@@ -262,6 +264,7 @@ private fun LibraryApp(
     val actions = LibraryActions(
         play = { tracks, index, shuffle -> service?.playSongs(tracks, index, shuffle) },
         favorite = { viewModel.toggleFavorite(it.id) },
+        rate = { ratingTrackId = it },
         queue = { song, next -> service?.enqueue(song, next) },
         playInNewQueue = if (service != null) { tracks, index ->
             creationFailed = false
@@ -390,6 +393,18 @@ private fun LibraryApp(
                 }
             }
         }
+    }
+
+    val ratingSong = ratingTrackId?.let { id -> state.songs.firstOrNull { it.id == id } }
+    if (ratingSong != null) {
+        SongRatingPicker(
+            rating = ratingSong.rating,
+            onDismiss = { ratingTrackId = null },
+            onSelect = { rating ->
+                viewModel.setSongRating(ratingSong.id, rating)
+                ratingTrackId = null
+            },
+        )
     }
 
     if (importMenu) {

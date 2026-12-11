@@ -364,6 +364,8 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
         }
     }
 
+    fun setSongRating(id: UUID, rating: Int) = edit { library.setRating(id, rating) }
+
     fun toggleFavorite(id: UUID) = edit { library.toggleFavorite(id) }
 
     fun savePlaylist(name: String, existing: Playlist?, initialSong: UUID?) = edit {
