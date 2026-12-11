@@ -8,5 +8,6 @@ internal interface AudioOutput {
     fun setPlaying(playing: Boolean)
     fun write(buffer: ByteBuffer): Int
     fun drain(): Boolean
+    val positionMillis: Long
     suspend fun close()
 }

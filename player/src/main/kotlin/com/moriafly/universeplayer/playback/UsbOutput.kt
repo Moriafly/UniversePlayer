@@ -28,8 +28,12 @@ internal class UsbOutput private constructor(
     private val handle: Long,
     private val connection: UsbDeviceConnection,
     private val claimed: List<UsbInterface>,
+    private val bytesPerSecond: Long,
     override val format: PlaybackFormat,
 ) : AudioOutput {
+    private var bytesWritten = 0L
+    override val positionMillis: Long get() = bytesWritten * 1000 / bytesPerSecond
+
     override fun setPlaying(playing: Boolean) {
         NativePlayer.setUsbPlaying(handle, playing)
     }
@@ -42,6 +46,7 @@ internal class UsbOutput private constructor(
             size = buffer.remaining(),
         )
         buffer.position(buffer.position() + written)
+        bytesWritten += written
         return written
     }
 
@@ -135,6 +140,7 @@ internal class UsbOutput private constructor(
                     handle = handle,
                     connection = connection,
                     claimed = claimed,
+                    bytesPerSecond = source.dsdBitRate.toLong() * source.channels / 8,
                     format = format,
                 )
             } catch (error: Exception) {
