@@ -52,12 +52,20 @@ data class EqualizerProfile(
     val preampDb: Double = 0.0,
     val automaticHeadroom: Boolean = false,
     val limiter: Boolean = false,
+    val compressor: CompressorSettings = CompressorSettings(),
+    val peakLimiter: PeakLimiterSettings? = null,
 ) {
     init {
         require(graphicGains.size == equalizerFrequencies.size && graphicGains.all { it in -12..12 })
         require(bands.size <= MaxBands)
         require(preampDb in PreampRange)
     }
+
+    /**
+     * 旧预设中的限幅开关依附于均衡器状态，动态处理页保存的限幅设置可独立生效
+     */
+    val effectivePeakLimiter: PeakLimiterSettings
+        get() = peakLimiter ?: PeakLimiterSettings(enabled = enabled && limiter)
 
     /** Keeps the frequency and Q of the original graphic equalizer. */
     val selectedBands: List<EqualizerBand>
@@ -69,7 +77,7 @@ data class EqualizerProfile(
         }
 
     companion object {
-        const val MaxBands = 24
+        const val MaxBands = 31
         val PreampRange = -48.0..24.0
     }
 }
