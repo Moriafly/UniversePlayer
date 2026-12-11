@@ -6,11 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -53,6 +58,7 @@ import com.moriafly.universeplayer.ui.main.LocalPlayerDocuments
 import com.moriafly.universeplayer.ui.main.PlayerUiState
 import com.moriafly.universeplayer.ui.main.PlayerViewModel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.icons.GlasmioIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
@@ -205,7 +211,8 @@ internal fun LibraryBrowser(
     }
 
     val showCover = detail.isNotBlank() && displayedSongs.isNotEmpty()
-    Column(Modifier.fillMaxSize()) {
+    val horizontalPadding = if (category == null) 0.dp else 20.dp
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         if (category != null) {
             PageTitle(
                 title = if (showCover) "" else title,
@@ -231,7 +238,12 @@ internal fun LibraryBrowser(
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = bottomPadding),
+                contentPadding = PaddingValues(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 14.dp,
+                    bottom = bottomPadding,
+                ),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (category == null) item {
@@ -241,7 +253,10 @@ internal fun LibraryBrowser(
                     category == null -> {
                         if (songs.isEmpty()) {
                             item {
-                                GlassSurface(shape = RoundedCornerShape(24.dp)) {
+                                GlassSurface(
+                                    modifier = Modifier.padding(horizontal = IosPageHorizontalPadding),
+                                    shape = RoundedCornerShape(24.dp),
+                                ) {
                                     Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                         PlayerText(stringResource(R.string.empty_library), style = GlasmioTheme.typography.headlineSmall,
                                             color = GlasmioTheme.colors.content)
@@ -253,8 +268,12 @@ internal fun LibraryBrowser(
                             val recent = songs.sortedByDescending(Song::addedAtEpochMillis).take(10)
                             item {
                                 PlayerText(stringResource(R.string.recently_added), style = GlasmioTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = IosPageHorizontalPadding)
+                                        .padding(top = 22.dp, bottom = 8.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = IosPageHorizontalPadding),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
                                     items(recent, key = { it.id }) { song ->
                                         Column(Modifier.size(width = 144.dp, height = 185.dp)
                                             .clip(RoundedCornerShape(12.dp))
