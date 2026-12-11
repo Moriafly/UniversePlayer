@@ -148,6 +148,15 @@ internal fun LibraryBrowser(
             onImport = onImport,
             onPlay = actions.play,
         )
+        Category.SONGS -> LibrarySongs(
+            songs = songs,
+            currentId = currentId,
+            actions = actions,
+            listState = listState,
+            bottomPadding = bottomPadding,
+            onBack = { onCollection(null) },
+            onImport = onImport,
+        )
         Category.LISTENING -> Box(Modifier.fillMaxSize().padding(top = pageInsets.calculateTopPadding())) {
             ListeningStatistics(
                 detail = detail,
@@ -219,8 +228,7 @@ internal fun LibraryBrowser(
                     val byId = songs.associateBy(Song::id)
                     state.playlistEntries.filter { it.playlistId == playlist?.id }.mapNotNull { byId[it.trackId] }
                 }
-                Category.SONGS -> songs
-                Category.LISTENING -> emptyList()
+                Category.SONGS, Category.LISTENING -> emptyList()
             }
 
             val showCover = detail.isNotBlank() && displayedSongs.isNotEmpty()
@@ -478,7 +486,7 @@ private fun EmptyCollection(label: Int = R.string.empty_collection) {
         modifier = Modifier.padding(vertical = 18.dp))
 }
 
-private fun LazyListScope.songItems(
+internal fun LazyListScope.songItems(
     songs: List<Song>,
     currentId: UUID?,
     actions: LibraryActions,
