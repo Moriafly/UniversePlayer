@@ -78,6 +78,7 @@ import com.moriafly.universeplayer.ui.component.ChoiceDialog
 import com.moriafly.universeplayer.ui.component.DialogOption
 import com.moriafly.universeplayer.ui.component.PlayerIcon
 import com.moriafly.universeplayer.ui.component.PlayerText
+import com.moriafly.universeplayer.ui.component.label
 import com.moriafly.universeplayer.ui.library.LibraryActions
 import com.moriafly.universeplayer.ui.library.LibraryBrowser
 import com.moriafly.universeplayer.ui.library.SearchLibrary
@@ -116,6 +117,10 @@ import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -142,7 +147,8 @@ internal fun UniversePlayerApp(
     val importing by viewModel.importing.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    LaunchedEffect(viewModel, equalizerViewModel, lyricsViewModel, context) {
+    LaunchedEffect(viewModel, equalizerViewModel, lyricsViewModel, service, context) {
+        message = null
         val libraryMessages = viewModel.messages.map { event ->
             when (event) {
                 is LibraryEvent.Imported -> context.getString(R.string.imported, event.count, event.failed)
@@ -162,16 +168,19 @@ internal fun UniversePlayerApp(
                 LibraryEvent.TagsSaved -> context.getString(R.string.tags_saved)
             }
         }
+        val playbackMessages = service?.state
+            ?.map { it.failure }
+            ?.distinctUntilChanged()
+            ?.filterNotNull()
+            ?.map { context.getString(it.label) }
+            ?: emptyFlow()
         merge(
             libraryMessages,
             equalizerViewModel.messages.map { context.getString(it.text) },
             lyricsViewModel.messages.map { context.getString(it.text) },
-        ).collect {
-            message = it
-        }
-    }
-    LaunchedEffect(message) {
-        if (message != null) {
+            playbackMessages,
+        ).collectLatest { text ->
+            message = text
             delay(3_500)
             message = null
         }
