@@ -52,7 +52,7 @@ import com.moriafly.universeplayer.playback.PlaybackPhase
 import com.moriafly.universeplayer.playback.PlaybackRate
 import com.moriafly.universeplayer.playback.PlaybackState
 import com.moriafly.universeplayer.playback.TrackTransition
-import com.moriafly.universeplayer.ui.player.lyrics.LyricsOverlay
+import com.moriafly.universeplayer.ui.screen.player.lyrics.LyricsOverlay
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt

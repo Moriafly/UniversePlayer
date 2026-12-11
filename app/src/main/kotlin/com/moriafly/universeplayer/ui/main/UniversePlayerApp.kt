@@ -79,20 +79,19 @@ import com.moriafly.universeplayer.ui.component.DialogOption
 import com.moriafly.universeplayer.ui.component.PlayerIcon
 import com.moriafly.universeplayer.ui.component.PlayerText
 import com.moriafly.universeplayer.ui.component.label
-import com.moriafly.universeplayer.ui.library.LibraryActions
-import com.moriafly.universeplayer.ui.library.LibraryBrowser
-import com.moriafly.universeplayer.ui.library.SearchLibrary
-import com.moriafly.universeplayer.ui.library.SmartPlaylistEditor
-import com.moriafly.universeplayer.ui.library.SongDetails
-import com.moriafly.universeplayer.ui.library.TrackTagEditorSheet
-import com.moriafly.universeplayer.ui.library.sortLibrary
-import com.moriafly.universeplayer.ui.player.lyrics.LyricsEditorSheet
-import com.moriafly.universeplayer.ui.player.lyrics.LyricsViewModel
-import com.moriafly.universeplayer.ui.player.queue.QueueNameDialog
-import com.moriafly.universeplayer.ui.settings.BackupRestorePreview
-import com.moriafly.universeplayer.ui.settings.EqualizerViewModel
-import com.moriafly.universeplayer.ui.settings.PlayerSettings
-import com.moriafly.universeplayer.ui.settings.playlistSyncSummary
+import com.moriafly.universeplayer.ui.component.library.LibraryActions
+import com.moriafly.universeplayer.ui.component.library.SongDetails
+import com.moriafly.universeplayer.ui.component.library.sortLibrary
+import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerViewModel
+import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsEditorScreen
+import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsViewModel
+import com.moriafly.universeplayer.ui.screen.queuemanager.QueueNameDialog
+import com.moriafly.universeplayer.ui.screen.search.SearchScreen
+import com.moriafly.universeplayer.ui.screen.settings.BackupRestorePreview
+import com.moriafly.universeplayer.ui.screen.settings.SettingsScreen
+import com.moriafly.universeplayer.ui.screen.settings.playlistSyncSummary
+import com.moriafly.universeplayer.ui.screen.smartplaylist.SmartPlaylistEditorScreen
+import com.moriafly.universeplayer.ui.screen.tracktags.TrackTagEditorScreen
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
@@ -211,10 +210,10 @@ internal fun UniversePlayerApp(
             }
             BackupRestorePreview(viewModel)
             val lyricsEditor by lyricsViewModel.lyricsEditor.collectAsStateWithLifecycle()
-            lyricsEditor?.let { editor -> LyricsEditorSheet(editor, service, lyricsViewModel) }
+            lyricsEditor?.let { editor -> LyricsEditorScreen(editor, service, lyricsViewModel) }
             val editor by viewModel.tagEditor.collectAsStateWithLifecycle()
             editor?.let {
-                TrackTagEditorSheet(
+                TrackTagEditorScreen(
                     state = it,
                     onChange = viewModel::changeTag,
                     onCover = viewModel::changeTagCover,
@@ -281,7 +280,6 @@ private fun LibraryApp(
         val canCompact = current != null && !inlinePlayer && viewportWidth >= 300.dp
         val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = bottomNavigationInset))
-        val browsingLibrary = destination == Destination.LIBRARY
         val listState = key(destination, collection) { rememberLazyListState() }
         val scrollNavigation = canCompact
         val navigation = rememberGlasmioNavigationScrollState(listState, enabled = scrollNavigation)
@@ -336,13 +334,13 @@ private fun LibraryApp(
             },
         ) { padding ->
             Box(
-                Modifier.fillMaxSize().padding(top = if (browsingLibrary) 0.dp else padding.calculateTopPadding())
+                Modifier.fillMaxSize()
                     .playerNavigationScroll(navigation, listState, scrollNavigation),
             ) {
                 val bottomInset = padding.calculateBottomPadding()
                 val bottom = bottomInset + 16.dp
                 when (destination) {
-                    Destination.LIBRARY -> LibraryBrowser(
+                    Destination.LIBRARY -> LibraryNavigation(
                         state = state,
                         songs = songs,
                         collection = collection,
@@ -350,7 +348,7 @@ private fun LibraryApp(
                         actions = actions,
                         viewModel = viewModel,
                         listState = listState,
-                        pageInsets = padding,
+                        bottomPadding = bottomInset,
                         onCollection = { collection = it },
                         onImport = { importMenu = true },
                         onNewPlaylist = {
@@ -374,12 +372,12 @@ private fun LibraryApp(
                         },
                         onPlaylistDelete = { deletingPlaylist = it },
                     )
-                    Destination.SEARCH -> SearchLibrary(songs, state.playlists, current?.id, actions, listState, bottom) { target ->
+                    Destination.SEARCH -> SearchScreen(songs, state.playlists, current?.id, actions, listState, bottomInset) { target ->
                         destination = Destination.LIBRARY
                         collection = target
                     }
-                    Destination.SETTINGS -> PlayerSettings(
-                        preferences, viewModel, service, listState, bottom,
+                    Destination.SETTINGS -> SettingsScreen(
+                        preferences, viewModel, service, listState, bottomInset,
                         onImport = { importMenu = true },
                     )
                 }
@@ -421,7 +419,7 @@ private fun LibraryApp(
     if (smartEditor) {
         val existing = state.playlists.firstOrNull { it.id.toString() == editingSmartId }
         if (editingSmartId == null || existing != null) {
-            SmartPlaylistEditor(
+            SmartPlaylistEditorScreen(
                 playlist = existing,
                 viewModel = viewModel,
                 onDismiss = { smartEditor = false },

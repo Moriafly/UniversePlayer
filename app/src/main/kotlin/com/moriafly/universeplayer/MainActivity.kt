@@ -17,8 +17,8 @@ import com.moriafly.universeplayer.ui.main.LocalPlayerDocuments
 import com.moriafly.universeplayer.ui.main.PlayerDocuments
 import com.moriafly.universeplayer.ui.main.PlayerViewModel
 import com.moriafly.universeplayer.ui.main.UniversePlayerApp
-import com.moriafly.universeplayer.ui.player.lyrics.LyricsViewModel
-import com.moriafly.universeplayer.ui.settings.EqualizerViewModel
+import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerViewModel
+import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsViewModel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch

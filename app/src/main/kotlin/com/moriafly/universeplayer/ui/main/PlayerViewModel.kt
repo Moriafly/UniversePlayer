@@ -50,10 +50,10 @@ import com.moriafly.universeplayer.data.settings.ThemeMode
 import com.moriafly.universeplayer.data.settings.playerBackgroundSpeeds
 import com.moriafly.universeplayer.playback.PlaybackRate
 import com.moriafly.universeplayer.player.PlaybackService
-import com.moriafly.universeplayer.ui.library.TagAccessRequest
-import com.moriafly.universeplayer.ui.library.TagEditorUiState
-import com.moriafly.universeplayer.ui.settings.BackupUiState
-import com.moriafly.universeplayer.ui.settings.PlaylistSyncUiState
+import com.moriafly.universeplayer.ui.screen.settings.BackupUiState
+import com.moriafly.universeplayer.ui.screen.settings.PlaylistSyncUiState
+import com.moriafly.universeplayer.ui.screen.tracktags.TagAccessRequest
+import com.moriafly.universeplayer.ui.screen.tracktags.TagEditorUiState
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

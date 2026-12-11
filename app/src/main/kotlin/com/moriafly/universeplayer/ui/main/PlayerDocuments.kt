@@ -21,9 +21,9 @@ import com.moriafly.universeplayer.R
 import com.moriafly.universeplayer.data.entity.Playlist
 import com.moriafly.universeplayer.data.library.CoverEdit
 import com.moriafly.universeplayer.data.library.playlistFilename
-import com.moriafly.universeplayer.ui.library.TagAccessRequest
-import com.moriafly.universeplayer.ui.player.lyrics.LyricsViewModel
-import com.moriafly.universeplayer.ui.settings.EqualizerViewModel
+import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerViewModel
+import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsViewModel
+import com.moriafly.universeplayer.ui.screen.tracktags.TagAccessRequest
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.launch
