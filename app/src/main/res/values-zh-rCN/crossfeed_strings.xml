@@ -1,0 +1,10 @@
+<resources>
+    <string name="crossfeed">耳机交叉馈送</string>
+    <string name="crossfeed_off">关闭</string>
+    <string name="crossfeed_gentle">柔和</string>
+    <string name="crossfeed_default">默认</string>
+    <string name="crossfeed_strong">增强</string>
+    <string name="crossfeed_mix">混合比例</string>
+    <string name="crossfeed_percent">%1$d%%</string>
+    <string name="crossfeed_stereo_pcm">作用于 Android 双声道 PCM 播放</string>
+</resources>

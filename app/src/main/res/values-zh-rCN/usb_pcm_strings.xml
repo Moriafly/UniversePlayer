@@ -1,0 +1,9 @@
+<resources>
+    <string name="prefer_usb_pcm">优先使用 USB 独占 PCM</string>
+    <string name="usb_pcm_output_route">USB DAC 独占</string>
+    <string name="usb_pcm_output_encoding">%1$d 位整数 PCM</string>
+    <string name="usb_pcm_source_bits">源文件位深</string>
+    <string name="usb_pcm_verification">位完美验证</string>
+    <string name="usb_pcm_verified">已验证</string>
+    <string name="usb_pcm_unverified">未验证</string>
+</resources>

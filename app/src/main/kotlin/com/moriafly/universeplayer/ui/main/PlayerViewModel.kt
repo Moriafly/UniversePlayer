@@ -55,6 +55,8 @@ import com.moriafly.universeplayer.data.settings.WaveformHeightKey
 import com.moriafly.universeplayer.data.settings.WaveformProgressKey
 import com.moriafly.universeplayer.data.settings.ThemeMode
 import com.moriafly.universeplayer.data.settings.playerBackgroundSpeeds
+import com.moriafly.universeplayer.data.playback.putCrossfeedSettings
+import com.moriafly.universeplayer.playback.CrossfeedSettings
 import com.moriafly.universeplayer.playback.PlaybackRate
 import com.moriafly.universeplayer.player.PlaybackService
 import com.moriafly.universeplayer.ui.screen.settings.BackupUiState
@@ -519,6 +521,14 @@ internal class PlayerViewModel(private val application: Application) : AndroidVi
                 if (fileSaved) events.send(LibraryEvent.TagRefreshFailed)
             }
         }
+    }
+
+    fun setCrossfeed(crossfeed: CrossfeedSettings) {
+        val current = preferences.value
+        if (crossfeed == current.playback.crossfeed) return
+        mutablePreferences.value = current.copy(playback = current.playback.copy(crossfeed = crossfeed))
+        settings.edit().putCrossfeedSettings(crossfeed).apply()
+        service.value?.setCrossfeed(crossfeed)
     }
 
     fun setPreferences(value: LibraryPreferences) {

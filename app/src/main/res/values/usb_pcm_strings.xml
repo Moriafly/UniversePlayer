@@ -1,0 +1,9 @@
+<resources>
+    <string name="prefer_usb_pcm">Prefer Exclusive USB PCM</string>
+    <string name="usb_pcm_output_route">Exclusive USB DAC</string>
+    <string name="usb_pcm_output_encoding">%1$d-bit integer PCM</string>
+    <string name="usb_pcm_source_bits">Source bit depth</string>
+    <string name="usb_pcm_verification">Bit-perfect verification</string>
+    <string name="usb_pcm_verified">Verified</string>
+    <string name="usb_pcm_unverified">Unverified</string>
+</resources>

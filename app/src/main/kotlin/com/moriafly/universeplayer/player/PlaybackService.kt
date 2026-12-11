@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState as SystemPlaybackState
@@ -49,6 +50,7 @@ import com.moriafly.universeplayer.data.playback.ReplayGainCatalogName
 import com.moriafly.universeplayer.data.playback.readPlaybackPreferences
 import com.moriafly.universeplayer.playback.AudioPlayer
 import com.moriafly.universeplayer.playback.ConvolutionSettings
+import com.moriafly.universeplayer.playback.CrossfeedSettings
 import com.moriafly.universeplayer.playback.DsdOutput
 import com.moriafly.universeplayer.playback.EqualizerProfile
 import com.moriafly.universeplayer.playback.PlaybackFailure
@@ -102,6 +104,7 @@ internal class PlaybackService : Service() {
     val state get() = player.state
 
     private lateinit var mediaSession: MediaSession
+    private lateinit var externalOutputs: ExternalAudioOutputObserver
     val spectrumLevels get() = player.spectrumLevels
 
     private val mutableQueue = MutableStateFlow(PlaybackQueue())
@@ -155,7 +158,9 @@ internal class PlaybackService : Service() {
         player = AudioPlayer(this, ::onTrackTransition)
         playbackPreferences = libraryPreferences.readPlaybackPreferences()
         player.setUsesAudioFocus(!playbackPreferences.allowConcurrentPlayback)
+        player.setUsbPcmPreferred(playbackPreferences.preferUsbPcm)
         player.setReplayGain(playbackPreferences.replayGain)
+        player.setCrossfeed(playbackPreferences.crossfeed)
         player.setPlaybackRate(playbackPreferences.rate)
         player.setDsdOutput(
             DsdOutput.entries.firstOrNull { it.name == preferences.getString("dsd", null) } ?: DsdOutput.D2P,
@@ -177,6 +182,7 @@ internal class PlaybackService : Service() {
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.now_playing), NotificationManager.IMPORTANCE_LOW),
         )
+        externalOutputs = ExternalAudioOutputObserver(getSystemService(AudioManager::class.java), ::onExternalOutputConnect)
         mutableQueueCatalog.value = queueStore.readCatalog()
         restoreJob = scope.launch { restoreQueue() }
         scope.launch {
@@ -271,6 +277,7 @@ internal class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        externalOutputs.close()
         listening.finish(state.value)
         historyWrites.close()
         scope.cancel()
@@ -279,6 +286,16 @@ internal class PlaybackService : Service() {
         player.close()
         PlaybackWidgets.release(this)
         super.onDestroy()
+    }
+
+    private fun onExternalOutputConnect(transports: Set<ExternalAudioTransport>) {
+        val shouldPause = (playbackPreferences.pauseOnUsbAudioConnect && ExternalAudioTransport.USB in transports) ||
+            (playbackPreferences.pauseOnBluetoothAudioConnect && ExternalAudioTransport.BLUETOOTH in transports)
+        if (shouldPause) {
+            if (state.value.canPause) pause()
+        } else if (ExternalAudioTransport.USB in transports) {
+            player.onUsbAudioConnected()
+        }
     }
 
     private fun onExternalOutputConnect(transports: Set<ExternalAudioTransport>) {
@@ -655,7 +672,9 @@ internal class PlaybackService : Service() {
         playbackPreferences = value
         if (!value.resumeOnLaunch) resumeWhenVisible = false
         player.setUsesAudioFocus(!value.allowConcurrentPlayback)
+        player.setUsbPcmPreferred(value.preferUsbPcm)
         player.setReplayGain(value.replayGain)
+        player.setCrossfeed(value.crossfeed)
         player.setPlaybackRate(value.rate)
         updateUpcomingTransition()
     }
@@ -730,6 +749,11 @@ internal class PlaybackService : Service() {
     fun setEqualizer(profile: EqualizerProfile) = player.setEqualizer(profile)
 
     fun setConvolution(settings: ConvolutionSettings) = player.setConvolution(settings)
+
+    fun setCrossfeed(settings: CrossfeedSettings) {
+        playbackPreferences = playbackPreferences.copy(crossfeed = settings)
+        player.setCrossfeed(settings)
+    }
 
     fun refreshLyricsOverlay() {
         lyricsOverlay.reset()

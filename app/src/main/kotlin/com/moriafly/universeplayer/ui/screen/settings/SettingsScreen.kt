@@ -160,8 +160,14 @@ internal fun SettingsScreen(
                     picker = R.string.playback_rate
                 }
                 SettingRow(R.string.dsd_output, stringResource(output.label)) { picker = R.string.dsd_output }
+                SettingSwitch(R.string.prefer_usb_pcm, preferences.playback.preferUsbPcm) {
+                    onPreferences(preferences.copy(playback = preferences.playback.copy(preferUsbPcm = it)))
+                }
                 SettingRow(R.string.replay_gain, stringResource(preferences.playback.replayGain.mode.label)) {
                     picker = R.string.replay_gain
+                }
+                SettingRow(R.string.crossfeed, stringResource(preferences.playback.crossfeed.preset.label)) {
+                    picker = R.string.crossfeed
                 }
                 SettingRow(R.string.equalizer) { picker = R.string.equalizer }
                 SettingRow(R.string.sleep_timer) { picker = R.string.sleep_timer }
@@ -209,6 +215,12 @@ internal fun SettingsScreen(
                 }
                 SettingSwitch(R.string.allow_concurrent_playback, playback.allowConcurrentPlayback) {
                     onPreferences(preferences.copy(playback = playback.copy(allowConcurrentPlayback = it)))
+                }
+                SettingSwitch(R.string.pause_on_usb_audio_connect, playback.pauseOnUsbAudioConnect) {
+                    onPreferences(preferences.copy(playback = playback.copy(pauseOnUsbAudioConnect = it)))
+                }
+                SettingSwitch(R.string.pause_on_bluetooth_audio_connect, playback.pauseOnBluetoothAudioConnect) {
+                    onPreferences(preferences.copy(playback = playback.copy(pauseOnBluetoothAudioConnect = it)))
                 }
             }
         }
@@ -288,6 +300,7 @@ internal fun SettingsScreen(
             onChange = { onPreferences(preferences.copy(playback = preferences.playback.copy(rate = it))) },
             onDismiss = dismiss,
         )
+        R.string.crossfeed -> CrossfeedSheet(viewModel, dismiss)
         R.string.replay_gain -> ChoiceDialog(picker, dismiss) {
             ReplayGainMode.entries.forEach { mode ->
                 DialogOption(mode.label) {

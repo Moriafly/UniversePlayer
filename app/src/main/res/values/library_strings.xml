@@ -252,7 +252,6 @@
     <string name="original_pitch">Original pitch</string>
     <string name="reset_playback_rate">Reset speed and pitch</string>
     <string name="playback_rate_rejected">This audio output could not apply the selected speed and pitch</string>
-    <string name="playback_rate_dsd">Direct USB DSD plays at the original speed and pitch</string>
     <string name="transition_songs">Transition songs</string>
     <string name="transition_style">Transition style</string>
     <string name="crossfade">Crossfade</string>
@@ -426,4 +425,7 @@
     <string name="spectrum_color">Spectrum color</string>
     <string name="spectrum_color_white">White</string>
     <string name="spectrum_color_artwork">Artwork color</string>
+    <string name="pause_on_usb_audio_connect">Pause when USB audio connects</string>
+    <string name="pause_on_bluetooth_audio_connect">Pause when Bluetooth audio connects</string>
+    <string name="playback_rate_dsd">Direct USB output plays at the original speed and pitch</string>
 </resources>

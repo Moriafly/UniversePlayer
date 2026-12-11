@@ -1,0 +1,10 @@
+<resources>
+    <string name="crossfeed">Headphone Crossfeed</string>
+    <string name="crossfeed_off">Off</string>
+    <string name="crossfeed_gentle">Gentle</string>
+    <string name="crossfeed_default">Default</string>
+    <string name="crossfeed_strong">Strong</string>
+    <string name="crossfeed_mix">Mix</string>
+    <string name="crossfeed_percent">%1$d%%</string>
+    <string name="crossfeed_stereo_pcm">Applies to stereo Android PCM playback</string>
+</resources>
