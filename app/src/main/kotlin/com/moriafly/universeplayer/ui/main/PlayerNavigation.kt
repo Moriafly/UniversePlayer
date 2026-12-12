@@ -14,15 +14,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.NavEntry
+import com.moriafly.universeplayer.ui.screen.settings.SettingsPage
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavDisplay
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
+import java.io.Serializable
 
 internal data class PlayerRoute(
     val destination: Destination,
     val collection: String? = null,
-) {
-    val key = "${destination.name}:${collection.orEmpty()}"
-}
+    val settingsPage: SettingsPage? = null,
+) : Serializable
 
 @Stable
 internal class PlayerNavigation(
@@ -50,6 +51,12 @@ internal class PlayerNavigation(
         routes = listOf(PlayerRoute(Destination.LIBRARY)) + collectionRoutes
     }
 
+    fun openSettings(page: SettingsPage, from: PlayerRoute = current) {
+        if (from == current && from.destination == Destination.SETTINGS && from.settingsPage != page) {
+            routes = routes + PlayerRoute(Destination.SETTINGS, settingsPage = page)
+        }
+    }
+
     fun back(from: PlayerRoute = current) {
         if (from == current && routes.size > 1) {
             routes = routes.dropLast(1)
@@ -63,19 +70,12 @@ internal class PlayerNavigation(
     }
 }
 
-private val PlayerNavigationSaver = listSaver(
-    save = { navigation: PlayerNavigation -> navigation.routes.map(PlayerRoute::key) },
-    restore = { keys ->
-        PlayerNavigation(keys.map { key ->
-            PlayerRoute(
-                destination = Destination.valueOf(key.substringBefore(':')),
-                collection = key.substringAfter(':').ifEmpty { null },
-            )
-        })
-    },
+private val PlayerNavigationSaver = listSaver<PlayerNavigation, PlayerRoute>(
+    save = { it.routes },
+    restore = ::PlayerNavigation,
 )
 
-private val TabKeys = Destination.entries.mapTo(mutableSetOf()) { PlayerRoute(it).key }
+private val TabKeys = Destination.entries.mapTo(mutableSetOf()) { PlayerRoute(it) }
 
 @Composable
 internal fun rememberPlayerNavigation(): PlayerNavigation =
@@ -88,7 +88,7 @@ internal fun PlayerNavigationHost(
     modifier: Modifier = Modifier,
     content: @Composable (PlayerRoute, LazyListState) -> Unit,
 ) {
-    val motion = remember(navigation) { GlasmioNavHeaderMotion(navigation.current.key) }
+    val motion = remember(navigation) { GlasmioNavHeaderMotion(navigation.current) }
     // Glasmio retains tab entries, so their content must observe the latest screen parameters.
     val currentContent by rememberUpdatedState(content)
     GlasmioNavDisplay(
@@ -99,7 +99,7 @@ internal fun PlayerNavigationHost(
         retainedTabKeys = TabKeys,
         onBack = { navigation.back() },
     ) { route ->
-        NavEntry(route, contentKey = route.key) {
+        NavEntry(route, contentKey = route) {
             val listState = rememberLazyListState()
             SideEffect { navigation.bindListState(route, listState) }
             currentContent(route, listState)

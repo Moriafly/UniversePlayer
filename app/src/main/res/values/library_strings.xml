@@ -43,6 +43,8 @@
     <string name="library">Library</string>
     <string name="search">Search</string>
     <string name="settings">Settings</string>
+    <string name="playback_settings">Playback</string>
+    <string name="theme_mode">Theme</string>
     <string name="now_playing">Now playing</string>
     <string name="songs">Songs</string>
     <string name="albums">Albums</string>
