@@ -1,15 +1,27 @@
 package com.moriafly.universeplayer.ui.screen.player.lyrics
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.moriafly.universeplayer.lyrics.LyricLine
 import com.moriafly.universeplayer.lyrics.LyricTimeline
 import com.moriafly.universeplayer.playback.PlaybackPhase
 import com.moriafly.universeplayer.playback.PlaybackState
+import com.moriafly.universeplayer.player.PlaybackService
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 private const val MAX_PREDICTION_NANOS = 200_000_000L
 private const val FRAME_LEAD_MILLIS = 100
@@ -94,4 +106,48 @@ internal class LyricClock(
         }
         wordTime = time.toAccompanistTime()
     }
+}
+
+@Composable
+internal fun rememberLyricClock(
+    lines: List<LyricLine>,
+    offsetMillis: Long,
+    service: PlaybackService,
+    list: LazyListState,
+    highlightWords: Boolean,
+): LyricClock {
+    val clock = remember(lines, offsetMillis, service) { LyricClock(lines, offsetMillis, service.state.value) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val animateWords = remember(lines, highlightWords) { highlightWords && lines.any { it.words.isNotEmpty() } }
+    LaunchedEffect(clock, list, lifecycle, animateWords) {
+        if (clock.anchorIndex < 0) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var frames: Job? = null
+            val onFrame: (Long) -> Boolean = { nanos ->
+                val sample = service.state.value
+                val running = clock.advance(sample, nanos)
+                val index = clock.animationLine(sample.playbackSpeed)
+                val visible = list.layoutInfo.visibleItemsInfo
+                running && visible.isNotEmpty() && index >= visible.first().index && index <= visible.last().index
+            }
+            service.state.collect { sample ->
+                if (!animateWords || sample.phase != PlaybackPhase.PLAYING) {
+                    frames?.cancel()
+                    clock.seek(sample.positionMillis)
+                } else if (frames?.isActive != true && onFrame(System.nanoTime())) {
+                    frames = launch {
+                        clock.animating = true
+                        try {
+                            while (isActive) {
+                                if (!withFrameNanos(onFrame)) break
+                            }
+                        } finally {
+                            clock.animating = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return clock
 }
