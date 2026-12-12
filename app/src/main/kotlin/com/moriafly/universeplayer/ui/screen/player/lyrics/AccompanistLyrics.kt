@@ -6,6 +6,8 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.moriafly.universeplayer.lyrics.LyricLine
 
+internal const val KARAOKE_LIFT_MILLIS = 700L
+
 internal fun LyricLine.toAccompanistSyncedLine(nextLineTime: Long?): SyncedLine {
     val start = timeMillis.coerceAtLeast(0).toAccompanistTime()
     val end = (endMillis ?: nextLineTime ?: timeMillis).toAccompanistTime()
@@ -31,7 +33,7 @@ internal fun LyricLine.toAccompanistKaraokeLine(nextLineTime: Long?): KaraokeLin
             }
             val wordStart = word.timeMillis.coerceIn(start.toLong(), Int.MAX_VALUE.toLong() - 1).toInt()
             val nextWordTime = words.getOrNull(index + 1)?.timeMillis
-            val wordEndTime = word.endMillis ?: nextWordTime ?: endMillis ?: nextLineTime ?: (wordStart.toLong() + 700)
+            val wordEndTime = word.endMillis ?: nextWordTime ?: endMillis ?: nextLineTime ?: (wordStart + KARAOKE_LIFT_MILLIS)
             add(
                 KaraokeSyllable(
                     content = text.substring(offset, word.end),
