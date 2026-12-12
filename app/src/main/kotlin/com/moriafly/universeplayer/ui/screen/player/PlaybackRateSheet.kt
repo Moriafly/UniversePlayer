@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,16 +23,14 @@ import com.moriafly.universeplayer.R
 import com.moriafly.universeplayer.playback.PlaybackRate
 import com.moriafly.universeplayer.player.PlaybackService
 import com.moriafly.universeplayer.ui.component.ChoiceDialog
-import com.moriafly.universeplayer.ui.component.DialogOption
 import com.moriafly.universeplayer.ui.component.PlayerText
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import java.text.NumberFormat
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun playbackSpeedLabel(speedPercent: Int): String {
@@ -47,76 +46,75 @@ internal fun PlaybackRateSheet(
     onChange: (PlaybackRate) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val enabled: Boolean
-    val rejected: Boolean
-    if (service == null) {
-        enabled = true
-        rejected = false
-    } else {
-        val current = service.state.value
-        val flow = remember(service) {
-            service.state.map { it.supportsRateAdjustment to it.rateAdjustmentRejected }.distinctUntilChanged()
-        }
-        val status by flow.collectAsStateWithLifecycle(current.supportsRateAdjustment to current.rateAdjustmentRejected)
-        enabled = status.first
-        rejected = status.second
-    }
     ChoiceDialog(R.string.playback_rate, onDismiss) {
-        item {
-            RateSlider(
-                label = stringResource(R.string.playback_speed),
-                valueText = playbackSpeedLabel(rate.speedPercent),
-                value = rate.speedPercent,
-                range = PlaybackRate.SPEED_RANGE,
+        item { PlaybackRateControls(rate, service, onChange) }
+    }
+}
+
+@Composable
+internal fun PlaybackRateControls(
+    rate: PlaybackRate,
+    service: PlaybackService?,
+    onChange: (PlaybackRate) -> Unit,
+) {
+    val playback = service?.state?.collectAsStateWithLifecycle()
+    val enabled by remember(playback) { derivedStateOf { playback?.value?.supportsRateAdjustment != false } }
+    val rejected by remember(playback) { derivedStateOf { playback?.value?.rateAdjustmentRejected == true } }
+
+    RateSlider(
+        label = stringResource(R.string.playback_speed),
+        valueText = playbackSpeedLabel(rate.speedPercent),
+        value = rate.speedPercent,
+        range = PlaybackRate.SPEED_RANGE,
+        enabled = enabled,
+        onChange = { value -> onChange(rate.copy(speedPercent = (value / 5f).roundToInt() * 5)) },
+    )
+    FlowRow(
+        modifier = Modifier.padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        listOf(75, 100, 125, 150, 200).forEach { percent ->
+            val active = rate.speedPercent == percent
+            GlasmioButton(
+                onClick = { onChange(rate.copy(speedPercent = percent)) },
+                modifier = Modifier.semantics { selected = active },
                 enabled = enabled,
-                onChange = { value -> onChange(rate.copy(speedPercent = (value / 5f).roundToInt() * 5)) },
-            )
-            FlowRow(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                style = GlassSurfaceStyle.Navigation,
             ) {
-                listOf(75, 100, 125, 150, 200).forEach { percent ->
-                    val active = rate.speedPercent == percent
-                    GlasmioButton(
-                        onClick = { onChange(rate.copy(speedPercent = percent)) },
-                        modifier = Modifier.semantics { selected = active },
-                        enabled = enabled,
-                        style = GlassSurfaceStyle.Navigation,
-                    ) {
-                        PlayerText(
-                            text = playbackSpeedLabel(percent),
-                            color = if (active) GlasmioTheme.colors.accent else GlasmioTheme.colors.content,
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            val pitch = rate.pitchSemitones
-            RateSlider(
-                label = stringResource(R.string.playback_pitch),
-                valueText = if (pitch == 0) stringResource(R.string.original_pitch)
-                else stringResource(R.string.pitch_semitones, pitch),
-                value = pitch,
-                range = PlaybackRate.PITCH_RANGE,
-                enabled = enabled,
-                onChange = { onChange(rate.copy(pitchSemitones = it)) },
-            )
-        }
-        if (!enabled || rejected) {
-            item {
                 PlayerText(
-                    text = stringResource(if (enabled) R.string.playback_rate_rejected else R.string.playback_rate_dsd),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    color = GlasmioTheme.colors.secondaryContent,
-                    style = GlasmioTheme.typography.bodySmall,
+                    text = playbackSpeedLabel(percent),
+                    color = if (active) GlasmioTheme.colors.accent else GlasmioTheme.colors.content,
                 )
             }
         }
-        if (enabled && rate != PlaybackRate()) {
-            DialogOption(R.string.reset_playback_rate) { onChange(PlaybackRate()) }
-        }
+    }
+
+    val pitch = rate.pitchSemitones
+    RateSlider(
+        label = stringResource(R.string.playback_pitch),
+        valueText = if (pitch == 0) stringResource(R.string.original_pitch)
+        else stringResource(R.string.pitch_semitones, pitch),
+        value = pitch,
+        range = PlaybackRate.PITCH_RANGE,
+        enabled = enabled,
+        onChange = { onChange(rate.copy(pitchSemitones = it)) },
+    )
+
+    if (!enabled || rejected) {
+        PlayerText(
+            text = stringResource(if (enabled) R.string.playback_rate_rejected else R.string.playback_rate_dsd),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            color = GlasmioTheme.colors.secondaryContent,
+            style = GlasmioTheme.typography.bodySmall,
+        )
+    }
+    if (enabled && rate != PlaybackRate()) {
+        GlasmioListRow(
+            title = stringResource(R.string.reset_playback_rate),
+            showDisclosure = false,
+            onClick = { onChange(PlaybackRate()) },
+        )
     }
 }
 

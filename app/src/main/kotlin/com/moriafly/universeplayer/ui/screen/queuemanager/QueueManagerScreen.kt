@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import com.moriafly.universeplayer.ui.component.Cover
 import com.moriafly.universeplayer.ui.component.DialogOption
 import com.moriafly.universeplayer.ui.component.PlayerText
 import com.moriafly.universeplayer.ui.component.playbackTime
+import com.moriafly.universeplayer.ui.screen.settings.QueuePage
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
@@ -42,60 +44,92 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun QueueManagerScreen(service: PlaybackService, onDismiss: () -> Unit) {
-    val catalog by service.queueCatalog.collectAsStateWithLifecycle()
-    val activeQueue by service.queue.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var naming by rememberSaveable { mutableStateOf(false) }
-    var working by remember { mutableStateOf(false) }
-    var operationFailed by remember { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf<QueuePage>(QueuePage.Queues) }
+    QueueManager(
+        page = page,
+        service = service,
+        onOpen = { page = it },
+        onBack = { if (page == QueuePage.Queues) onDismiss() else page = QueuePage.Queues },
+        onSwitched = onDismiss,
+    ) { close, content ->
+        ChoiceDialog(page.title, close, content)
+    }
+}
 
-    val target = selected
-    if (target == null) {
-        ChoiceDialog(R.string.playback_queues, onDismiss) {
-            item {
-                GlasmioListRow(
-                    title = stringResource(R.string.session_queue),
-                    detail = if (catalog.activeId == null) stringResource(R.string.current_queue) else null,
-                    onClick = { selected = "" },
-                )
-            }
-            items(catalog.named, key = { it.id.toString() }) { queue ->
-                GlasmioListRow(
-                    title = queue.name,
-                    detail = if (queue.id == catalog.activeId) stringResource(R.string.current_queue) else null,
-                    onClick = { selected = queue.id.toString() },
-                )
-            }
-            if (activeQueue.current != null) {
-                DialogOption(R.string.save_current_queue) {
-                    operationFailed = false
-                    naming = true
-                }
-            }
-        }
-        if (naming) {
-            QueueNameDialog(
-                title = R.string.save_current_queue,
-                onDismiss = { if (!working) naming = false },
-                working = working,
-                failed = operationFailed,
-            ) { name ->
-                working = true
-                scope.launch {
-                    operationFailed = !service.saveCurrentAsQueue(name)
-                    working = false
-                    if (!operationFailed) naming = false
-                }
-            }
+@Composable
+internal fun QueueManager(
+    page: QueuePage,
+    service: PlaybackService?,
+    onOpen: (QueuePage) -> Unit,
+    onBack: () -> Unit,
+    onSwitched: () -> Unit = {},
+    layout: @Composable (close: () -> Unit, content: LazyListScope.() -> Unit) -> Unit,
+) {
+    if (service == null) {
+        layout(onBack) {
+            item { GlasmioProgressIndicator(Modifier.padding(16.dp)) }
         }
     } else {
-        val id = target.takeIf(String::isNotEmpty)?.let(UUID::fromString)
-        val named = catalog.named.firstOrNull { it.id == id }
-        if (catalog.contains(id)) {
-            SavedQueuePreview(service, id, named, catalog.activeId == id, { selected = null }, onDismiss)
-        } else {
-            LaunchedEffect(target) { selected = null }
+        val catalog by service.queueCatalog.collectAsStateWithLifecycle()
+        if (page == QueuePage.Queues) {
+            val activeQueue by service.queue.collectAsStateWithLifecycle()
+            val scope = rememberCoroutineScope()
+            var naming by rememberSaveable { mutableStateOf(false) }
+            var working by remember { mutableStateOf(false) }
+            var operationFailed by remember { mutableStateOf(false) }
+
+            layout(onBack) {
+                item {
+                    GlasmioListRow(
+                        title = stringResource(R.string.session_queue),
+                        detail = if (catalog.activeId == null) stringResource(R.string.current_queue) else null,
+                        onClick = { onOpen(QueuePage.Preview(null)) },
+                    )
+                }
+                items(catalog.named, key = { it.id.toString() }) { queue ->
+                    GlasmioListRow(
+                        title = queue.name,
+                        detail = if (queue.id == catalog.activeId) stringResource(R.string.current_queue) else null,
+                        onClick = { onOpen(QueuePage.Preview(queue.id)) },
+                    )
+                }
+                if (activeQueue.current != null) {
+                    DialogOption(R.string.save_current_queue) {
+                        operationFailed = false
+                        naming = true
+                    }
+                }
+            }
+            if (naming) {
+                QueueNameDialog(
+                    title = R.string.save_current_queue,
+                    onDismiss = { if (!working) naming = false },
+                    working = working,
+                    failed = operationFailed,
+                ) { name ->
+                    working = true
+                    scope.launch {
+                        operationFailed = !service.saveCurrentAsQueue(name)
+                        working = false
+                        if (!operationFailed) naming = false
+                    }
+                }
+            }
+        } else if (page is QueuePage.Preview) {
+            val named = catalog.named.firstOrNull { it.id == page.id }
+            if (catalog.contains(page.id)) {
+                SavedQueuePreview(
+                    service = service,
+                    id = page.id,
+                    named = named,
+                    active = catalog.activeId == page.id,
+                    onBack = onBack,
+                    onSwitched = onSwitched,
+                    layout = layout,
+                )
+            } else {
+                LaunchedEffect(page) { onBack() }
+            }
         }
     }
 }
@@ -140,6 +174,7 @@ private fun SavedQueuePreview(
     active: Boolean,
     onBack: () -> Unit,
     onSwitched: () -> Unit,
+    layout: @Composable (close: () -> Unit, content: LazyListScope.() -> Unit) -> Unit,
 ) {
     val activeQueue by service.queue.collectAsStateWithLifecycle()
     val preview by produceState<ResolvedPlaybackQueue?>(null, service, id, if (active) activeQueue else null) {
@@ -159,7 +194,7 @@ private fun SavedQueuePreview(
         }
     }
     val value = preview
-    ChoiceDialog(R.string.queue_preview, { if (!working) onBack() }) {
+    layout({ if (!working) onBack() }) {
         item {
             val count = value?.queue?.entries?.size
             GlasmioListRow(
@@ -188,7 +223,10 @@ private fun SavedQueuePreview(
                 )
             }
             if (!active) item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     GlasmioButton(
                         onClick = { switch(false) },
                         enabled = !working && (queue.current != null || value.missingCount == 0),
