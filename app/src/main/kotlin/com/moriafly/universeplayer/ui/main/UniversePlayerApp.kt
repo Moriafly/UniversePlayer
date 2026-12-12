@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,13 +86,19 @@ import com.moriafly.universeplayer.ui.component.library.sortLibrary
 import com.moriafly.universeplayer.ui.screen.equalizer.EqualizerViewModel
 import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsEditorScreen
 import com.moriafly.universeplayer.ui.screen.lyricseditor.LyricsViewModel
+import com.moriafly.universeplayer.ui.screen.player.ExpansionLayer
+import com.moriafly.universeplayer.ui.screen.player.MiniPlayer
+import com.moriafly.universeplayer.ui.screen.player.MiniPlayerHeight
+import com.moriafly.universeplayer.ui.screen.player.PlayerExpansion
+import com.moriafly.universeplayer.ui.screen.player.PlayerPanel
+import com.moriafly.universeplayer.ui.screen.player.PlayerScreen
 import com.moriafly.universeplayer.ui.screen.queuemanager.QueueNameDialog
 import com.moriafly.universeplayer.ui.screen.search.SearchScreen
 import com.moriafly.universeplayer.ui.screen.settings.BackupRestorePreview
+import com.moriafly.universeplayer.ui.screen.settings.ReplayGainTagConfirmation
 import com.moriafly.universeplayer.ui.screen.settings.SettingsScreen
 import com.moriafly.universeplayer.ui.screen.settings.playlistSyncSummary
 import com.moriafly.universeplayer.ui.screen.smartplaylist.SmartPlaylistEditorScreen
-import com.moriafly.universeplayer.ui.screen.settings.ReplayGainTagConfirmation
 import com.moriafly.universeplayer.ui.screen.trackanalysis.TrackAnalysisSheet
 import com.moriafly.universeplayer.ui.screen.tracktags.TrackTagEditorScreen
 import io.github.neoruaa.glasmio.core.GlasmioTheme
@@ -104,7 +111,9 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScrollState
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
+import io.github.neoruaa.glasmio.scaffold.collapsedAnchor
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationScrollHint
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioBottomSheetState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
@@ -115,6 +124,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -244,6 +254,7 @@ private fun LibraryApp(
     val playerNavigation = rememberPlayerNavigation()
     val destination = playerNavigation.current.destination
     val focusManager = LocalFocusManager.current
+    var playerPanel by rememberSaveable { mutableStateOf(PlayerPanel.COVER) }
     var importMenu by rememberSaveable { mutableStateOf(false) }
     var editingPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var playlistEditor by remember { mutableStateOf(false) }
@@ -289,7 +300,24 @@ private fun LibraryApp(
         val canCompact = current != null && !inlinePlayer && viewportWidth >= 300.dp
         val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = bottomNavigationInset))
-        val scrollNavigation = canCompact
+        val anchorInset = if (inlinePlayer) WindowInsets.navigationBars else bottomInsets
+        val bottom = with(LocalDensity.current) { anchorInset.getBottom(this).toDp() }
+        val navigationHeight = if (inlinePlayer) 6.dp else NavigationBarSurfaceHeight + bottomNavigationGap
+        // Keep the regular mini-player anchor while compacting its visible accessory.
+        val collapsedHeight = (bottom + navigationHeight + MiniPlayerHeight).coerceAtMost(viewportHeight / 2)
+        val sheet = rememberGlasmioBottomSheetState(
+            dismissedBound = collapsedHeight,
+            expandedBound = viewportHeight,
+            collapsedBound = collapsedHeight,
+            initialAnchor = collapsedAnchor,
+        )
+        val transition = remember(sheet) { PlayerExpansion(sheet) }
+        val visible by remember(sheet) { derivedStateOf { sheet.isContentVisible } }
+        val fullPlayer = current != null && visible
+        LaunchedEffect(current == null, sheet) {
+            if (current == null && !sheet.isCollapsed) sheet.collapseSoft()
+        }
+        val scrollNavigation = canCompact && !fullPlayer
         val navigation = rememberGlasmioNavigationScrollState(
             scrollState = playerNavigation.activeListState,
             enabled = scrollNavigation,
@@ -304,8 +332,19 @@ private fun LibraryApp(
             }
             playerNavigation.selectTab(tab)
         }
+        val accessory: @Composable (Modifier) -> Unit = { modifier ->
+            if (current != null && service != null) {
+                MiniPlayer(
+                    current,
+                    service,
+                    compactProgress = if (canCompact) navigation.compactProgress else expandedProgress,
+                    transition = transition,
+                    modifier = modifier,
+                )
+            }
+        }
         GlasmioScaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(if (fullPlayer) Modifier.semantics { hideFromAccessibility() } else Modifier),
             contentWindowInsets = WindowInsets.safeDrawing,
             edgeBlur = true,
             bottomBar = {
@@ -328,6 +367,7 @@ private fun LibraryApp(
                             GlasmioBottomToolbar(Modifier.width(116.dp)) {
                                 navigationTabs.forEach { tab -> NavigationIcon(tab, destination, selectTab) }
                             }
+                            accessory(Modifier.weight(1f))
                             NavigationIcon(Destination.SEARCH, destination, selectTab)
                         }
                     } else {
@@ -336,6 +376,8 @@ private fun LibraryApp(
                             onSelect = selectTab,
                             onExpand = navigation::expand,
                             compactProgress = if (canCompact) navigation.compactProgress else expandedProgress,
+                            transition = transition,
+                            miniPlayer = accessory.takeIf { current != null && service != null },
                             modifier = Modifier.glasmioNavigationScrollHint(navigation.scrollHintProgress),
                         )
                     }
@@ -347,7 +389,7 @@ private fun LibraryApp(
                 val bottom = bottomInset + 16.dp
                 PlayerNavigationHost(
                     navigation = playerNavigation,
-                    swipeBackEnabled = true,
+                    swipeBackEnabled = !fullPlayer,
                     modifier = Modifier.fillMaxSize(),
                 ) { route, listState ->
                     val isCurrent = route == playerNavigation.current
@@ -417,11 +459,44 @@ private fun LibraryApp(
                         }
                     }
                 }
-                if (message != null || importing) {
+                // 在同一个 Scaffold 内容中晚于导航注册，让播放界面优先处理系统返回
+                BackHandler(enabled = fullPlayer) {
+                    when (playerPanel) {
+                        PlayerPanel.COVER -> sheet.collapseSoft()
+                        PlayerPanel.LYRICS, PlayerPanel.QUEUE -> playerPanel = PlayerPanel.COVER
+                    }
+                }
+                if (!fullPlayer && (message != null || importing)) {
                     AppNotice(
                         message = message,
                         importing = importing,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom),
+                    )
+                }
+            }
+        }
+
+        if (fullPlayer && service != null) {
+            ExpansionLayer(transition) {
+                PlayerScreen(
+                    song = state.songs.firstOrNull { it.id == current.id } ?: current,
+                    librarySongs = songs,
+                    service = service,
+                    viewModel = viewModel,
+                    preferences = preferences,
+                    panel = playerPanel,
+                    onPanelChange = { playerPanel = it },
+                    onRateSong = actions.rate,
+                    transition = transition,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (message != null) {
+                    AppNotice(
+                        message = message,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                            .padding(top = 24.dp),
                     )
                 }
             }
@@ -607,6 +682,8 @@ private fun PlayerBottomNavigation(
     onSelect: (Destination) -> Unit,
     onExpand: () -> Unit,
     compactProgress: State<Float>,
+    transition: PlayerExpansion,
+    miniPlayer: (@Composable (Modifier) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val tabs = navigationTabs.map { GlasmioTabItem(it, stringResource(it.title), it.symbol) }
@@ -625,6 +702,9 @@ private fun PlayerBottomNavigation(
                 onReselect = onSelect,
                 onExpand = onExpand,
                 compactProgress = compactProgress,
+                modifier = Modifier.graphicsLayer {
+                    translationY = (size.height + (bottomNavigationInset + bottomNavigationGap).toPx()) * transition.sheet.progress
+                },
                 onItemBoundsChanged = { tab, bounds ->
                     if (tab == destination && tab != Destination.SEARCH && compactProgress.value <= 0f) {
                         selectedBounds = bounds
@@ -641,6 +721,7 @@ private fun PlayerBottomNavigation(
                     true
                 }
             })
+            miniPlayer?.invoke(Modifier)
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth

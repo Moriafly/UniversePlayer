@@ -17,6 +17,7 @@ class UiLayoutCheck {
         "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\r\\n])*\"|'(?:\\\\.|[^'\\\\\\r\\n])+'|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/"
     );
     private static final Map<String, String> SCREEN_CONTAINERS = Map.of(
+        "PlayerScreen", "SharedTransitionLayout",
         "QueueManagerScreen", "ChoiceDialog",
         "QueuePickerScreen", "GlasmioBottomSheet",
         "LyricsEditorScreen", "GlasmioBottomSheet",
@@ -189,6 +190,18 @@ class UiLayoutCheck {
         Source rows = source("ui/component/library/LibraryRows.kt");
         Call options = require(rows, rows.code(), "OptionsMenu");
         if (options != null) requireArgument(rows, options, "plainAnchor", "true");
+
+        Source player = source("ui/screen/player/PlaybackControls.kt");
+        int transport = player.code().indexOf("fun Transport(");
+        if (transport < 0) {
+            report(player, 0, "Expected the transport control group.");
+        } else {
+            int params = player.code().indexOf('(', transport);
+            String body = blockAfter(player.code(), closing(player.code(), params) + 1);
+            if (Pattern.compile("\\bplayback\\.failure\\b").matcher(body).find()) {
+                report(player, transport, "Keep playback errors in the app notice layer, outside transport measurement.");
+            }
+        }
     }
 
     private Source source(String relative) {
