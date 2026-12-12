@@ -71,6 +71,8 @@ data class PlaybackState(
     /** Elapsed audio output time across sources, independent of position changes and playback speed. */
     val renderedAudioMillis: Long = 0,
     val usbPcmVerified: Boolean = false,
+    /** Monotonic System.nanoTime() of the position sample while playing. */
+    val positionSampleNanos: Long = 0,
 ) {
     val supportsRateAdjustment: Boolean get() = format == null || format is PlaybackFormat.Pcm
 

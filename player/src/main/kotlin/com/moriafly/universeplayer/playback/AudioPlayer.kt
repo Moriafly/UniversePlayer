@@ -577,6 +577,7 @@ class AudioPlayer(
             active.currentInput = input
             mutableState.value = state.value.copy(
                 positionMillis = positionMillis,
+                positionSampleNanos = System.nanoTime(),
                 durationMillis = durationMillis,
                 mix = mix,
                 playbackSpeed = (input.intro?.tempo?.mediaSpeedAfter(0) ?: 1f) * active.outputSpeed,
@@ -720,6 +721,7 @@ class AudioPlayer(
                     if (session === active && active.intent == intent) {
                         mutableState.value = state.value.copy(
                             phase = PlaybackPhase.PLAYING,
+                            positionSampleNanos = System.nanoTime(),
                             format = output.format,
                             failure = null,
                             playbackSpeed = outputSpeed * (transitions?.speedAt(pcmOutput?.positionFrames ?: 0) ?: 1f),
@@ -739,6 +741,7 @@ class AudioPlayer(
                 } else {
                     active.startPositionMillis + output.positionMillis
                 }
+                val sampledAt = System.nanoTime()
                 val mix = if (transitions != null && pcmOutput != null) transitions.mixAt(pcmOutput.positionFrames) else null
                 val speed = if (transitions != null && pcmOutput != null) transitions.speedAt(pcmOutput.positionFrames) else 1f
                 val rendered = sampleOutput()
@@ -747,8 +750,12 @@ class AudioPlayer(
                     if (session === active && active.intent == intent) {
                         val current = state.value
                         val limit = current.durationMillis.takeIf { it > 0 } ?: Long.MAX_VALUE
+                        val clampedPosition = position.coerceAtMost(limit)
+                        // A stalled output must not refresh the prediction window.
+                        val sampleTime = if (clampedPosition == current.positionMillis) current.positionSampleNanos else sampledAt
                         mutableState.value = current.copy(
-                            positionMillis = position.coerceAtMost(limit),
+                            positionMillis = clampedPosition,
+                            positionSampleNanos = sampleTime,
                             mix = mix,
                             playbackSpeed = speed * outputSpeed,
                             rateAdjustmentRejected = rateRejected,
