@@ -36,6 +36,7 @@ import com.moriafly.universeplayer.ui.component.SongRow
 import com.moriafly.universeplayer.ui.component.library.matchesLibrarySearch
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.icons.GlasmioIcon
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
@@ -67,32 +68,37 @@ internal fun QueuePickerScreen(
         onDismissRequest = onDismiss,
         title = title,
         skipPartiallyExpanded = true,
+        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(list),
         topBar = {
-            GlasmioSheetTopToolbar(
-                title,
-                navigation = { PlayerIcon(R.drawable.ic_down, R.string.close, onDismiss) },
-            )
+            Column {
+                GlasmioSheetTopToolbar(
+                    title,
+                    navigation = { PlayerIcon(R.drawable.ic_down, R.string.close, onDismiss) },
+                )
+                GlasmioSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    active = searching,
+                    onActiveChange = { searching = it },
+                    onClose = {
+                        query = TextFieldValue()
+                        searching = false
+                    },
+                    placeholder = stringResource(R.string.queue_song_search),
+                    closeContentDescription = stringResource(R.string.close),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
         },
     ) {
         val chromePadding = LocalGlasmioSheetContentPadding.current
-        Column(Modifier.fillMaxSize().padding(chromePadding).padding(horizontal = 16.dp)) {
-            GlasmioSearchBar(
-                query = query,
-                onQueryChange = { query = it },
-                active = searching,
-                onActiveChange = { searching = it },
-                onClose = {
-                    query = TextFieldValue()
-                    searching = false
-                },
-                placeholder = stringResource(R.string.queue_song_search),
-                closeContentDescription = stringResource(R.string.close),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            )
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = chromePadding.calculateBottomPadding()),
+        ) {
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = list,
-                contentPadding = PaddingValues(vertical = 4.dp),
+                contentPadding = PaddingValues(top = chromePadding.calculateTopPadding() + 4.dp, bottom = 4.dp),
             ) {
                 if (matches.isEmpty()) item {
                     PlayerText(

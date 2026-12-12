@@ -3,12 +3,12 @@ package com.moriafly.universeplayer.ui.screen.smartplaylist
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,9 +36,11 @@ import com.moriafly.universeplayer.data.library.SmartRuleInput
 import com.moriafly.universeplayer.data.library.SmartRuleOperator
 import com.moriafly.universeplayer.ui.component.PlayerIcon
 import com.moriafly.universeplayer.ui.component.PlayerText
+import com.moriafly.universeplayer.ui.component.sheetContentPadding
 import com.moriafly.universeplayer.ui.main.PlayerViewModel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -81,10 +83,12 @@ internal fun SmartPlaylistEditorScreen(
     val title = stringResource(if (playlist == null) R.string.new_smart_playlist else R.string.edit_smart_playlist)
     val dismiss = { if (!saving) onDismiss() }
 
+    val listState = rememberLazyListState()
     GlasmioBottomSheet(
         onDismissRequest = dismiss,
         title = title,
         fitContent = true,
+        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(listState),
         topBar = {
             GlasmioSheetTopToolbar(
                 title,
@@ -106,7 +110,8 @@ internal fun SmartPlaylistEditorScreen(
     ) {
         LazyColumn(
             Modifier.fillMaxWidth().heightIn(max = 610.dp),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 20.dp),
+            state = listState,
+            contentPadding = sheetContentPadding(horizontal = 18.dp, top = 6.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -197,10 +202,12 @@ private fun SmartRuleEditor(
         mutableStateOf(initial ?: SmartPlaylistRule(SmartRuleField.TITLE))
     }
     val title = stringResource(if (initial == null) R.string.smart_add_rule else R.string.smart_edit_rule)
+    val listState = rememberLazyListState()
     GlasmioBottomSheet(
         onDismissRequest = onDismiss,
         title = title,
         fitContent = true,
+        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(listState),
         topBar = {
             GlasmioSheetTopToolbar(
                 title,
@@ -213,26 +220,30 @@ private fun SmartRuleEditor(
             )
         },
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            state = listState,
+            contentPadding = sheetContentPadding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            GlasmioGroupedList {
-                SmartChoice(
-                    R.string.smart_rule_field,
-                    rule.field,
-                    SmartRuleField.entries.associateWith { stringResource(it.label) },
-                ) { field ->
-                    if (field != rule.field) rule = SmartPlaylistRule(field)
+            item {
+                GlasmioGroupedList {
+                    SmartChoice(
+                        R.string.smart_rule_field,
+                        rule.field,
+                        SmartRuleField.entries.associateWith { stringResource(it.label) },
+                    ) { field ->
+                        if (field != rule.field) rule = SmartPlaylistRule(field)
+                    }
+                    SmartChoice(
+                        R.string.smart_rule_condition,
+                        rule.operator,
+                        rule.field.input.operators.associateWith { stringResource(it.label(rule.field)) },
+                    ) { rule = rule.copy(operator = it) }
                 }
-                SmartChoice(
-                    R.string.smart_rule_condition,
-                    rule.operator,
-                    rule.field.input.operators.associateWith { stringResource(it.label(rule.field)) },
-                ) { rule = rule.copy(operator = it) }
             }
             val input = rule.field.input
-            if (input != SmartRuleInput.FAVORITE) {
+            if (input != SmartRuleInput.FAVORITE) item {
                 val label = when (input) {
                     SmartRuleInput.DAYS -> R.string.smart_rule_days
                     SmartRuleInput.NUMBER -> if (rule.field == SmartRuleField.DURATION) R.string.smart_rule_seconds
@@ -250,7 +261,7 @@ private fun SmartRuleEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (initial != null) {
+            if (initial != null) item {
                 GlasmioButton(onRemove, Modifier.fillMaxWidth()) {
                     PlayerText(stringResource(R.string.smart_remove_rule), color = GlasmioTheme.colors.destructive)
                 }

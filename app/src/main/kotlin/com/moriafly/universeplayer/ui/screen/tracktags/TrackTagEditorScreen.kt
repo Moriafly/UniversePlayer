@@ -2,12 +2,12 @@ package com.moriafly.universeplayer.ui.screen.tracktags
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,9 +19,11 @@ import com.moriafly.universeplayer.data.library.EditableTag
 import com.moriafly.universeplayer.ui.component.Cover
 import com.moriafly.universeplayer.ui.component.PlayerIcon
 import com.moriafly.universeplayer.ui.component.PlayerText
+import com.moriafly.universeplayer.ui.component.sheetContentPadding
 import com.moriafly.universeplayer.ui.main.LocalPlayerDocuments
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -42,12 +44,14 @@ internal fun TrackTagEditorScreen(
     val label = stringResource(R.string.edit_tags)
     val ready = state as? TagEditorUiState.Ready
     val saving = ready?.saving == true
+    val listState = rememberLazyListState()
     GlasmioBottomSheet(
         title = label,
         onDismissRequest = onDismiss,
         skipPartiallyExpanded = true,
         dismissOnBackPress = !saving,
         dismissOnClickOutside = !saving,
+        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(listState),
         topBar = {
             GlasmioSheetTopToolbar(
                 title = label,
@@ -61,12 +65,17 @@ internal fun TrackTagEditorScreen(
             )
         },
     ) {
-        if (ready == null) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-                GlasmioProgressIndicator()
-            }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
+        LazyColumn(
+            state = listState,
+            contentPadding = sheetContentPadding(horizontal = 20.dp),
+        ) {
+            if (ready == null) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        GlasmioProgressIndicator()
+                    }
+                }
+            } else {
                 ready.error?.let { error ->
                     item {
                         PlayerText(
