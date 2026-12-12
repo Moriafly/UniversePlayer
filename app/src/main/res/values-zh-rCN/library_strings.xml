@@ -110,6 +110,7 @@
     <string name="playlist_sync_running">正在同步歌单</string>
     <string name="playlist_sync_automatic">打开应用时同步</string>
     <string name="playlist_sync_results">同步结果</string>
+    <string name="playlist_sync_no_results">暂无同步结果</string>
     <string name="playlist_sync_disconnect">解除文件夹关联</string>
     <string name="playlist_sync_summary">导入 %1$d 份，导出 %2$d 份，保留 %3$d 份冲突副本，%4$d 项待处理</string>
     <string name="playlist_sync_up_to_date">歌单已是最新</string>

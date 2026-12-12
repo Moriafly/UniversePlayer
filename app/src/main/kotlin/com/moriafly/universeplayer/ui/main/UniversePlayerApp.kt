@@ -405,8 +405,14 @@ private fun LibraryApp(
                                 playerNavigation.openCollection(target, from = route)
                             }
                             Destination.SETTINGS -> SettingsScreen(
-                                preferences, viewModel, service, listState, bottomInset,
-                                onImport = { importMenu = true },
+                                page = route.settingsPage,
+                                preferences = preferences,
+                                viewModel = viewModel,
+                                service = service,
+                                listState = listState,
+                                bottomPadding = bottomInset,
+                                onOpen = { playerNavigation.openSettings(it, from = route) },
+                                onBack = { playerNavigation.back(from = route) },
                             )
                         }
                     }

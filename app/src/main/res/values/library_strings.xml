@@ -111,6 +111,7 @@
     <string name="playlist_sync_running">Syncing playlists</string>
     <string name="playlist_sync_automatic">Sync when opening the app</string>
     <string name="playlist_sync_results">Sync results</string>
+    <string name="playlist_sync_no_results">No sync results available</string>
     <string name="playlist_sync_disconnect">Disconnect sync folder</string>
     <string name="playlist_sync_summary">%1$d imported, %2$d exported, %3$d conflict copies, %4$d issues</string>
     <string name="playlist_sync_up_to_date">Playlists are up to date</string>

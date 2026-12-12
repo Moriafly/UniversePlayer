@@ -17,7 +17,6 @@ class UiLayoutCheck {
         "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\r\\n])*\"|'(?:\\\\.|[^'\\\\\\r\\n])+'|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/"
     );
     private static final Map<String, String> SCREEN_CONTAINERS = Map.of(
-        "EqualizerScreen", "ChoiceDialog",
         "QueueManagerScreen", "ChoiceDialog",
         "QueuePickerScreen", "GlasmioBottomSheet",
         "LyricsEditorScreen", "GlasmioBottomSheet",

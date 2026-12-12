@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -22,9 +23,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,12 +41,17 @@ import com.moriafly.universeplayer.playback.EqualizerResponse
 import com.moriafly.universeplayer.playback.PlaybackFormat
 import com.moriafly.universeplayer.playback.equalizerFrequencies
 import com.moriafly.universeplayer.playback.equalizerResponse
-import com.moriafly.universeplayer.ui.component.ChoiceDialog
-import com.moriafly.universeplayer.ui.component.DialogOption
 import com.moriafly.universeplayer.ui.component.MenuAction
 import com.moriafly.universeplayer.ui.component.OptionsMenu
 import com.moriafly.universeplayer.ui.component.PlayerText
+import com.moriafly.universeplayer.ui.component.ScreenList
 import com.moriafly.universeplayer.ui.main.LocalPlayerDocuments
+import com.moriafly.universeplayer.ui.screen.settings.EqualizerPage
+import com.moriafly.universeplayer.ui.screen.settings.SettingChoices
+import com.moriafly.universeplayer.ui.screen.settings.SettingLink
+import com.moriafly.universeplayer.ui.screen.settings.SettingSwitch
+import com.moriafly.universeplayer.ui.screen.settings.SettingsGroup
+import com.moriafly.universeplayer.ui.screen.settings.SettingsPage
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
@@ -53,7 +59,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonLayout
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
@@ -63,19 +68,13 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class EqualizerPage(val title: Int) {
-    CONTROLS(R.string.equalizer),
-    MODE(R.string.eq_mode),
-    PRESETS(R.string.eq_presets),
-    RESPONSE(R.string.eq_response),
-    EXPORT(R.string.eq_export),
-    CONVOLUTION(R.string.convolution_reverb),
-    DYNAMICS(R.string.eq_dynamics),
-}
-
 @Composable
 internal fun EqualizerScreen(
-    onDismiss: () -> Unit,
+    page: EqualizerPage,
+    listState: LazyListState,
+    bottomPadding: Dp,
+    onOpen: (SettingsPage) -> Unit,
+    onBack: () -> Unit,
     viewModel: EqualizerViewModel = viewModel(),
 ) {
     val documents = LocalPlayerDocuments.current
@@ -83,31 +82,29 @@ internal fun EqualizerScreen(
     val profile = state.profile
     val format by viewModel.outputFormat.collectAsStateWithLifecycle()
     val sampleRate = (format as? PlaybackFormat.Pcm)?.sampleRateHz ?: 48_000
-    var page by rememberSaveable { mutableStateOf(EqualizerPage.CONTROLS) }
     var bandIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var naming by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val setProfile = viewModel::setEqualizer
-    ChoiceDialog(page.title, { if (page == EqualizerPage.CONTROLS) onDismiss() else page = EqualizerPage.CONTROLS }) {
+    ScreenList(
+        title = stringResource(page.title),
+        listState = listState,
+        bottomPadding = bottomPadding,
+        onNavigateBack = onBack,
+    ) {
         when (page) {
             EqualizerPage.CONTROLS -> {
                 item {
-                    GlasmioGroupedList {
-                        GlasmioSwitchPreference(
-                            title = { PlayerText(stringResource(R.string.eq_enabled)) },
-                            checked = profile.enabled,
-                            onCheckedChange = { setProfile(profile.copy(enabled = it)) },
-                        )
-                        GlasmioListRow(
-                            title = stringResource(R.string.eq_mode),
-                            detail = stringResource(profile.mode.label),
-                            onClick = { page = EqualizerPage.MODE },
-                        )
-                        GlasmioListRow(title = stringResource(R.string.eq_presets), onClick = { page = EqualizerPage.PRESETS })
-                        GlasmioListRow(title = stringResource(R.string.eq_response), onClick = { page = EqualizerPage.RESPONSE })
-                        GlasmioListRow(title = stringResource(R.string.convolution_reverb), onClick = { page = EqualizerPage.CONVOLUTION })
-                        GlasmioListRow(title = stringResource(R.string.eq_dynamics), onClick = { page = EqualizerPage.DYNAMICS })
+                    SettingsGroup {
+                        SettingSwitch(R.string.eq_enabled, profile.enabled) {
+                            setProfile(profile.copy(enabled = it))
+                        }
+                        SettingLink(EqualizerPage.MODE, onOpen, stringResource(profile.mode.label))
+                        SettingLink(EqualizerPage.PRESETS, onOpen)
+                        SettingLink(EqualizerPage.RESPONSE, onOpen)
+                        SettingLink(EqualizerPage.CONVOLUTION, onOpen)
+                        SettingLink(EqualizerPage.DYNAMICS, onOpen)
                     }
                 }
                 if (format != null && format !is PlaybackFormat.Pcm) item {
@@ -119,12 +116,10 @@ internal fun EqualizerScreen(
                         value = profile.preampDb.toFloat(),
                         range = EqualizerProfile.PreampRange.start.toFloat()..EqualizerProfile.PreampRange.endInclusive.toFloat(),
                     ) { setProfile(profile.copy(preampDb = (it * 2f).roundToInt() / 2.0)) }
-                    GlasmioGroupedList {
-                        GlasmioSwitchPreference(
-                            title = { PlayerText(stringResource(R.string.eq_headroom)) },
-                            checked = profile.automaticHeadroom,
-                            onCheckedChange = { setProfile(profile.copy(automaticHeadroom = it)) },
-                        )
+                    SettingsGroup {
+                        SettingSwitch(R.string.eq_headroom, profile.automaticHeadroom) {
+                            setProfile(profile.copy(automaticHeadroom = it))
+                        }
                     }
                 }
                 if (profile.mode == EqualizerMode.GRAPHIC) {
@@ -162,9 +157,9 @@ internal fun EqualizerScreen(
                     }
                 }
                 item {
-                    GlasmioGroupedList {
+                    SettingsGroup {
                         GlasmioListRow(stringResource(R.string.eq_import), onClick = documents::openEqualizer, showTopSeparator = false)
-                        GlasmioListRow(stringResource(R.string.eq_export), onClick = { page = EqualizerPage.EXPORT })
+                        SettingLink(EqualizerPage.EXPORT, onOpen)
                     }
                 }
             }
@@ -175,16 +170,10 @@ internal fun EqualizerScreen(
                 dynamicsControls(profile, setProfile)
                 item { EqualizerNote(stringResource(R.string.eq_dynamics_pcm_only)) }
             }
-            EqualizerPage.MODE -> items(EqualizerMode.entries) { mode ->
-                GlasmioListRow(
-                    title = stringResource(mode.label),
-                    modifier = Modifier.semantics { selected = profile.mode == mode },
-                    onClick = {
-                        setProfile(profile.copy(mode = mode))
-                        page = EqualizerPage.CONTROLS
-                    },
-                    showDisclosure = false,
-                )
+            EqualizerPage.MODE -> item {
+                SettingChoices(EqualizerMode.entries, profile.mode, { stringResource(it.label) }) { mode ->
+                    setProfile(profile.copy(mode = mode))
+                }
             }
             EqualizerPage.PRESETS -> {
                 item {
@@ -199,7 +188,6 @@ internal fun EqualizerScreen(
                         title = stringResource(setting.first),
                         onClick = {
                             setProfile(profile.copy(enabled = true, mode = EqualizerMode.GRAPHIC, graphicGains = setting.second))
-                            page = EqualizerPage.CONTROLS
                         },
                         showDisclosure = false,
                     )
@@ -208,10 +196,7 @@ internal fun EqualizerScreen(
                     GlasmioListRow(
                         title = preset.name,
                         subtitle = stringResource(preset.profile.mode.label),
-                        onClick = {
-                            viewModel.loadEqualizerPreset(preset.id)
-                            page = EqualizerPage.CONTROLS
-                        },
+                        onClick = { viewModel.loadEqualizerPreset(preset.id) },
                         trailing = {
                             OptionsMenu(itemCount = 2) { close ->
                                 MenuAction(R.string.rename, close) { renaming = preset.id.toString() }
@@ -222,9 +207,19 @@ internal fun EqualizerScreen(
                 }
             }
             EqualizerPage.RESPONSE -> item { EqualizerResponsePane(profile, sampleRate) }
-            EqualizerPage.EXPORT -> {
-                DialogOption(R.string.eq_export_json) { viewModel.requestEqualizerExport(EqualizerFileType.NATIVE) }
-                DialogOption(R.string.eq_export_text) { viewModel.requestEqualizerExport(EqualizerFileType.FILTER_TEXT) }
+            EqualizerPage.EXPORT -> item {
+                SettingsGroup {
+                    GlasmioListRow(
+                        title = stringResource(R.string.eq_export_json),
+                        showDisclosure = false,
+                        onClick = { viewModel.requestEqualizerExport(EqualizerFileType.NATIVE) },
+                    )
+                    GlasmioListRow(
+                        title = stringResource(R.string.eq_export_text),
+                        showDisclosure = false,
+                        onClick = { viewModel.requestEqualizerExport(EqualizerFileType.FILTER_TEXT) },
+                    )
+                }
             }
         }
     }
@@ -286,7 +281,7 @@ private fun ConvolutionControls(
     val value = state.value
     val hasImpulse = value.response != null
     val canEdit = hasImpulse && !state.updatingImpulse
-    GlasmioGroupedList {
+    SettingsGroup {
         GlasmioSwitchPreference(
             title = { PlayerText(stringResource(R.string.convolution_reverb)) },
             checked = value.enabled,
@@ -297,7 +292,7 @@ private fun ConvolutionControls(
             title = stringResource(R.string.impulse_response),
             subtitle = when {
                 state.updatingImpulse -> stringResource(R.string.impulse_response_loading)
-                hasImpulse -> value.response?.title
+                hasImpulse -> value.response.title
                 else -> stringResource(R.string.impulse_response_select)
             },
             enabled = !state.updatingImpulse,
@@ -443,7 +438,7 @@ private fun EqualizerResponsePane(profile: EqualizerProfile, sampleRate: Int) {
         GlasmioProgressIndicator(Modifier.padding(16.dp))
         return
     }
-    GlasmioGroupedList {
+    SettingsGroup {
         GlasmioListRow(stringResource(R.string.eq_sample_rate), detail = hz(sampleRate.toDouble()), showTopSeparator = false)
         GlasmioListRow(stringResource(R.string.eq_effective_preamp), detail = db(model.effectivePreampDb))
         GlasmioListRow(stringResource(R.string.eq_peak), detail = db(model.peakGainDb))

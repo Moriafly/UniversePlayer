@@ -17,9 +17,9 @@ import com.moriafly.universeplayer.playback.CompressorSettings
 import com.moriafly.universeplayer.playback.EqualizerProfile
 import com.moriafly.universeplayer.playback.PeakLimiterSettings
 import com.moriafly.universeplayer.ui.component.PlayerText
+import com.moriafly.universeplayer.ui.screen.settings.SettingSwitch
+import com.moriafly.universeplayer.ui.screen.settings.SettingsGroup
 import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import kotlin.math.roundToInt
 
@@ -30,12 +30,10 @@ internal fun LazyListScope.dynamicsControls(profile: EqualizerProfile, setProfil
     fun setLimiter(settings: PeakLimiterSettings) = setProfile(profile.copy(peakLimiter = settings))
 
     item {
-        GlasmioGroupedList {
-            GlasmioSwitchPreference(
-                title = { PlayerText(stringResource(R.string.eq_compressor)) },
-                checked = compressor.enabled,
-                onCheckedChange = { setCompressor(compressor.copy(enabled = it)) },
-            )
+        SettingsGroup {
+            SettingSwitch(R.string.eq_compressor, compressor.enabled) {
+                setCompressor(compressor.copy(enabled = it))
+            }
         }
     }
     item {
@@ -64,12 +62,10 @@ internal fun LazyListScope.dynamicsControls(profile: EqualizerProfile, setProfil
     }
 
     item {
-        GlasmioGroupedList {
-            GlasmioSwitchPreference(
-                title = { PlayerText(stringResource(R.string.eq_limiter)) },
-                checked = limiter.enabled,
-                onCheckedChange = { setLimiter(limiter.copy(enabled = it)) },
-            )
+        SettingsGroup {
+            SettingSwitch(R.string.eq_limiter, limiter.enabled) {
+                setLimiter(limiter.copy(enabled = it))
+            }
         }
     }
     item {
