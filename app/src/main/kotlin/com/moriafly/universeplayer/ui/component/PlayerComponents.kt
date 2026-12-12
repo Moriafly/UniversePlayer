@@ -80,8 +80,9 @@ internal fun Cover(
     radius: Dp = 14.dp,
     pixels: Int = 320,
     showPlaceholder: Boolean = true,
+    previewPixels: Int? = null,
 ) {
-    val bitmap = rememberCoverBitmap(song, pixels)
+    val bitmap = rememberCoverBitmap(song, pixels) ?: previewPixels?.let { cachedArtwork(song, it) }
     Box(modifier.clip(RoundedCornerShape(radius)), contentAlignment = Alignment.Center) {
         if (bitmap != null) {
             Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

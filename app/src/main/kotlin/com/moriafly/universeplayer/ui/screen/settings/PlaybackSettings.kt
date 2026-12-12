@@ -27,6 +27,7 @@ import com.moriafly.universeplayer.ui.component.ChoiceDialog
 import com.moriafly.universeplayer.ui.component.PlayerText
 import com.moriafly.universeplayer.ui.component.label
 import com.moriafly.universeplayer.ui.main.PlayerViewModel
+import com.moriafly.universeplayer.ui.screen.player.SleepCountdown
 import com.moriafly.universeplayer.ui.screen.player.playbackSpeedLabel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
@@ -263,8 +264,14 @@ internal fun SleepTimer(onDismiss: () -> Unit, onSet: (Int?) -> Unit) {
 
 @Composable
 internal fun SleepTimerSettings(service: PlaybackService?) {
+    val until = service?.queue?.collectAsStateWithLifecycle()?.value?.sleepUntil
     SettingsGroup {
         SleepTimerOptions(enabled = service != null) { service?.setSleepTimer(it) }
+    }
+    if (until != null) {
+        Box(Modifier.padding(horizontal = IosPageHorizontalPadding + 16.dp, vertical = 6.dp)) {
+            SleepCountdown(until)
+        }
     }
 }
 
