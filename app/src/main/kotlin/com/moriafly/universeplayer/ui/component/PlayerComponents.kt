@@ -1,6 +1,7 @@
 package com.moriafly.universeplayer.ui.component
 
 import android.graphics.Bitmap
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +47,10 @@ import com.moriafly.universeplayer.data.artwork.loadArtwork
 import com.moriafly.universeplayer.data.library.Song
 import com.moriafly.universeplayer.playback.DsdOutput
 import com.moriafly.universeplayer.playback.PlaybackFailure
+import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.icons.GlasmioIcon
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -232,36 +236,57 @@ internal fun SongRow(
 @Composable
 internal fun OptionsMenu(
     itemCount: Int,
-    label: Int = R.string.more,
+    @StringRes label: Int = R.string.more,
     plainAnchor: Boolean = false,
+    menuAppearance: GlassAppearance = LocalGlassAppearance.current,
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    GlasmioMenu(
-        expanded = open,
-        onExpandedChange = { open = it },
-        itemCount = itemCount,
-        anchor = { expand ->
-            if (plainAnchor) {
-                Box(
-                    modifier = Modifier.size(GlasmioTheme.dimensions.iconButtonSize)
-                        .clickable(role = Role.Button, onClick = expand),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SfIcon("ellipsis", stringResource(label), tint = GlasmioTheme.colors.content, size = 18.dp)
+    val anchorAppearance = LocalGlassAppearance.current
+    CompositionLocalProvider(LocalGlassAppearance provides menuAppearance) {
+        GlasmioMenu(
+            expanded = open,
+            onExpandedChange = { open = it },
+            itemCount = itemCount,
+            anchor = { expand ->
+                CompositionLocalProvider(LocalGlassAppearance provides anchorAppearance) {
+                    if (plainAnchor) {
+                        Box(
+                            modifier = Modifier.size(GlasmioTheme.dimensions.iconButtonSize)
+                                .clickable(role = Role.Button, onClick = expand),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SfIcon("ellipsis", stringResource(label), tint = GlasmioTheme.colors.content, size = 18.dp)
+                        }
+                    } else {
+                        PlayerIcon(R.drawable.ic_more, label, expand, size = 38.dp, iconSize = 17.dp)
+                    }
                 }
-            } else {
-                PlayerIcon(R.drawable.ic_more, label, expand, size = 38.dp, iconSize = 17.dp)
-            }
-        },
-        content = { _, close -> content(close) },
-    )
+            },
+            content = { _, close -> content(close) },
+        )
+    }
 }
 
 @Composable
-internal fun MenuAction(label: Int, close: () -> Unit, action: () -> Unit) {
+internal fun MenuAction(
+    @StringRes label: Int,
+    close: () -> Unit,
+    action: () -> Unit,
+) = MenuAction(label = label, close = close, systemName = null, action = action)
+
+@Composable
+internal fun MenuAction(
+    @StringRes label: Int,
+    close: () -> Unit,
+    systemName: String?,
+    destructive: Boolean = false,
+    action: () -> Unit,
+) {
     GlasmioMenuItem(
         title = stringResource(label),
+        systemName = systemName,
+        destructive = destructive,
         onClick = {
             close()
             action()
