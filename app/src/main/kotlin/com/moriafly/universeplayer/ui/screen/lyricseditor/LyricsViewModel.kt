@@ -10,11 +10,11 @@ import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.PlayerStorage
 import com.moriafly.universeplayer.data.library.MusicLibraryRepository
 import com.moriafly.universeplayer.data.library.Song
-import com.moriafly.universeplayer.data.library.readLocalText
 import com.moriafly.universeplayer.data.lyrics.LyricsEditorFiles
 import com.moriafly.universeplayer.data.lyrics.LyricsExportRequest
 import com.moriafly.universeplayer.data.lyrics.lyricSourceFits
 import com.moriafly.universeplayer.data.lyrics.playbackLyricDelay
+import com.moriafly.universeplayer.data.lyrics.readImportedLyrics
 import com.moriafly.universeplayer.data.lyrics.playbackLyrics
 import com.moriafly.universeplayer.lyrics.LyricCompanionKind
 import com.moriafly.universeplayer.lyrics.LyricsFormat
@@ -67,7 +67,7 @@ internal class LyricsViewModel(
     }
 
     fun attachLyrics(id: UUID, uri: Uri) = edit {
-        val lyrics = withContext(Dispatchers.IO) { readLocalText(application, uri) }.orEmpty()
+        val lyrics = withContext(Dispatchers.IO) { readImportedLyrics(application, uri) }.orEmpty()
         require(lyrics.isNotBlank())
         val trackId = library.resolveTrackId(id)
         settings.edit().putString("lyrics.$trackId", lyrics).apply()
@@ -149,7 +149,7 @@ internal class LyricsViewModel(
     }
 
     fun importLyricsDraft(id: UUID, uri: Uri) = edit {
-        val source = withContext(Dispatchers.IO) { readLocalText(application, uri) }.orEmpty()
+        val source = withContext(Dispatchers.IO) { readImportedLyrics(application, uri) }.orEmpty()
         require(source.isNotBlank() && '\u0000' !in source && lyricSourceFits(source))
         val canonicalId = library.resolveTrackId(id)
         val editor = mutableLyricsEditor.value as? LyricsEditorState.Ready

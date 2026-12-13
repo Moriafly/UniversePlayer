@@ -504,7 +504,7 @@ internal const val MAX_LOCAL_TEXT_BYTES = 1_048_576
 internal fun readRipLogText(context: Context, uri: Uri): String? =
     readLocalText(context, uri, Charset.forName("windows-1252"))
 
-internal fun readLocalText(context: Context, uri: Uri, fallbackCharset: Charset? = null): String? =
+internal fun readLocalBytes(context: Context, uri: Uri): ByteArray? =
     context.contentResolver.openInputStream(uri)?.use { stream ->
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8_192)
@@ -514,7 +514,11 @@ internal fun readLocalText(context: Context, uri: Uri, fallbackCharset: Charset?
             require(output.size() + count <= MAX_LOCAL_TEXT_BYTES)
             output.write(buffer, 0, count)
         }
-        val bytes = output.toByteArray()
+        output.toByteArray()
+    }
+
+internal fun readLocalText(context: Context, uri: Uri, fallbackCharset: Charset? = null): String? =
+    readLocalBytes(context, uri)?.let { bytes ->
         when {
             bytes.size >= 2 && ((bytes[0] == (-2).toByte() && bytes[1] == (-1).toByte()) ||
                 (bytes[0] == (-1).toByte() && bytes[1] == (-2).toByte())) -> bytes.toString(Charsets.UTF_16)
