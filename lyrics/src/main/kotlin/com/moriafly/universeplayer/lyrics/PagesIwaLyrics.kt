@@ -86,8 +86,9 @@ internal fun readPagesIwaLyrics(bytes: ByteArray): String? = try {
 
 private fun invalidIwa(): Nothing = throw IllegalArgumentException("Unsupported or malformed Apple Pages body")
 
-private class IwaCursor(private val bytes: ByteArray, private var at: Int = 0, private val limit: Int = bytes.size) {
+internal class IwaCursor(private val bytes: ByteArray, private var at: Int = 0, private val limit: Int = bytes.size) {
     val left get() = limit - at
+    fun fork() = IwaCursor(bytes, at, limit)
     fun take(size: Int): Int {
         if (size < 0 || size > left) invalidIwa()
         val start = at
@@ -141,7 +142,7 @@ private class IwaCursor(private val bytes: ByteArray, private var at: Int = 0, p
     }
 }
 
-private fun iwaUnframe(bytes: ByteArray): ByteArray {
+internal fun iwaUnframe(bytes: ByteArray, maxDecoded: Int = IWA_MAX_DECODED): ByteArray {
     val input = IwaCursor(bytes)
     val output = ByteArrayOutputStream()
     var chunks = 0
@@ -149,7 +150,7 @@ private fun iwaUnframe(bytes: ByteArray): ByteArray {
         if (++chunks > 4096 || input.byte() != 0) invalidIwa()
         val compressed = input.segment(input.little(3).toInt())
         val uncompressed = compressed.length()
-        if (uncompressed > minOf(IWA_MAX_DECODED - output.size(), 65536)) invalidIwa()
+        if (uncompressed > minOf(maxDecoded - output.size(), 65536)) invalidIwa()
         val block = ByteArray(uncompressed)
         var written = 0
         while (compressed.left > 0) {

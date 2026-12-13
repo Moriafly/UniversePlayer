@@ -12,6 +12,7 @@ android {
 
     defaultConfig {
         minSdk = 31
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -22,6 +23,8 @@ android {
 
 dependencies {
     implementation(libs.snakeyaml)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }
 
 kotlin.compilerOptions.jvmTarget = JvmTarget.JVM_21

@@ -15,6 +15,7 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     if (extension in setOf("osz", "oszl")) {
         return parseOsuOrOpenLpArchive(bytes, ::decodeArchiveLyricsMember)?.takeIf(::validLyricSource)
     }
+    if (extension in tabularExtensions) return null
     if (extension == "doc") return readBinaryWordLyrics(bytes)?.takeIf(::validLyricSource)
     if (extension in setOf("docx", "docm", "odt", "pages", "pdf")) return null
     if (extension == "kary") return decodeKaryLyrics(bytes)?.takeIf(::validLyricSource)

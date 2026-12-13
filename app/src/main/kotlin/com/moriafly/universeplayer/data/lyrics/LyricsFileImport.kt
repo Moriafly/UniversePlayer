@@ -7,6 +7,8 @@ import com.moriafly.universeplayer.data.library.readLocalBytes
 import com.moriafly.universeplayer.lyrics.decodeLyricFile
 import com.moriafly.universeplayer.lyrics.decodeLyricsArchive
 import com.moriafly.universeplayer.lyrics.decodeOfficeLyrics
+import com.moriafly.universeplayer.lyrics.decodeTabularLyrics
+import com.moriafly.universeplayer.lyrics.MAX_TABULAR_LYRIC_BYTES
 import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -48,6 +50,10 @@ internal suspend fun readImportedLyrics(context: Context, sources: List<Uri>): S
                 "docx", "docm", "odt", "pages" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_DOC_SIZE) {
                     decodeOfficeLyrics(it, requireNotNull(name))
                 }
+                "xls", "xlsx", "xlsm", "xlsb", "ods", "numbers", "parquet", "feather", "avro", "dbf" ->
+                    withTemporaryLyricDocument(context, file, ".data", MAX_TABULAR_LYRIC_BYTES) {
+                        decodeTabularLyrics(it, requireNotNull(name))
+                    }
                 "doc" -> decodeLyricFile(
                     readLocalBytes(context, file, MAX_LYRIC_WORD_SIZE) ?: return null, name,
                 )
