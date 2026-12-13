@@ -67,6 +67,9 @@ fun decodeExtendedLyricArchive(file: File, name: String, checkActive: () -> Unit
         null
     } catch (_: IllegalArgumentException) {
         null
+    } catch (_: StackOverflowError) {
+        // Commons TAR recursively reads chains of PAX metadata. Reject excessive nesting.
+        null
     } catch (_: LinkageError) {
         // Optional native zstd may not be bundled for every ABI.
         null
