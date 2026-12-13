@@ -141,7 +141,14 @@ private data class VobSubRaster(
     val odd: Int
 )
 
-private fun renderVobSubSpu(data: ByteArray, palette: IntArray, time: Long, budget: Int): BitmapSubtitleCue? {
+internal fun readEmbeddedDvdSpu(data: ByteArray, time: Long, budget: Int): BitmapSubtitleCue? {
+    if (data.size !in 9..65535 || data.vobU16(0) != data.size || time < 0) return null
+    return renderVobSubSpu(data, null, time, budget)
+}
+
+private val dvdOcrColors = intArrayOf(0x000000, 0xffffff, 0x404040, 0xb0b0b0)
+
+private fun renderVobSubSpu(data: ByteArray, palette: IntArray?, time: Long, budget: Int): BitmapSubtitleCue? {
     val control = data.vobU16(2)
     if (control !in 4..(data.size - 5)) return null
     var seq = control
@@ -213,7 +220,7 @@ private fun renderVobSubSpu(data: ByteArray, palette: IntArray, time: Long, budg
     val pixels = IntArray(width * height)
     val colors = IntArray(4) { code ->
         val shift = code * 4
-        ((alpha shr shift and 15) * 17 shl 24) or palette[mapping shr shift and 15]
+        ((alpha shr shift and 15) * 17 shl 24) or (palette?.get(mapping shr shift and 15) ?: dvdOcrColors[code])
     }
     val fields = intArrayOf(even * 2, odd * 2)
     val limit = control * 2

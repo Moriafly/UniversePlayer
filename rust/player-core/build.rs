@@ -8,10 +8,12 @@ fn main() {
     println!("cargo:rerun-if-env-changed=FFMPEG_LIB_DIR");
     println!("cargo:rerun-if-changed=src/decoder.c");
     println!("cargo:rerun-if-changed=src/tempo.c");
+    println!("cargo:rerun-if-changed=src/video_lyrics.c");
     let directory = PathBuf::from(env::var_os("FFMPEG_LIB_DIR").expect("Set FFMPEG_LIB_DIR"));
     cc::Build::new()
         .file("src/decoder.c")
         .file("src/tempo.c")
+        .file("src/video_lyrics.c")
         .include(directory.join("include"))
         .compile("player_decoder");
     println!("cargo:rustc-link-search=native={}", directory.display());

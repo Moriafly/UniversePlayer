@@ -34,6 +34,16 @@ fun readEmbeddedId3Lyrics(input: SeekableByteChannel): EmbeddedId3Lyrics? {
     }
 }
 
+/** Interpret an explicit ID3 packet (e.g. timed ID3 metadata in MPEG-TS), not raw media bytes. */
+internal fun readId3LyricPacket(data: ByteArray): EmbeddedId3Lyrics? = try {
+    if (!data.magic(0, "ID3") || data.size !in 11..16_384) null else {
+        val size = data.be(6, 4, syncSafe = true)
+        if (size !in 1..data.size - 10) null else readId3Tag(data.copyOfRange(0, 10), data.copyOfRange(10, 10 + size))
+    }
+} catch (_: InvalidId3Lyrics) {
+    null
+}
+
 private fun SeekableByteChannel.readId3Bytes(size: Int): ByteArray {
     val result = ByteArray(size)
     val target = ByteBuffer.wrap(result)

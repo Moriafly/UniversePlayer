@@ -6,6 +6,11 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.moriafly.universeplayer.data.library.readLocalBytes
 import com.moriafly.universeplayer.lyrics.decodeBlendLyrics
+import com.moriafly.universeplayer.lyrics.decodeVideoLyricSource
+import com.moriafly.universeplayer.lyrics.decodeVideoBitmapLyricCues
+import com.moriafly.universeplayer.lyrics.decodeWebBookLyrics
+import com.moriafly.universeplayer.lyrics.decodeExtendedLyricArchive
+import com.moriafly.universeplayer.playback.readVideoLyricRecords
 import com.moriafly.universeplayer.lyrics.decodeDesignPackageLyrics
 import com.moriafly.universeplayer.lyrics.decodeDiskImageLyrics
 import com.moriafly.universeplayer.lyrics.decodeDwgLyricRecords
@@ -66,6 +71,13 @@ internal suspend fun readImportedLyrics(
         if (extension in setOf("sup", "cdg")) file to requireNotNull(extension) else null
     }
     val pdf = subtitles.singleOrNull()?.takeIf { named.getValue(it)?.endsWith(".pdf", true) == true }
+    val raster = subtitles.singleOrNull()?.let { file ->
+        val extension = named.getValue(file)?.substringAfterLast('.', "")?.lowercase()
+        if (extension in lyricRasterExtensions) file to requireNotNull(extension) else null
+    }
+    val video = subtitles.singleOrNull()?.takeIf { file ->
+        named.getValue(file)?.substringAfterLast('.', "")?.lowercase() in lyricVideoExtensions
+    }
     val decoded = when {
         index != null && subtitles.size == 2 -> {
             val pair = subtitles.first { it != index }
@@ -76,6 +88,12 @@ internal suspend fun readImportedLyrics(
         )
         pdf != null -> withTemporaryLyricDocument(context, pdf, ".pdf", MAX_PDF_LYRIC_BYTES.toLong()) {
             readPdfDocumentLyrics(context, it, modelDocuments)
+        }
+        video != null -> readLyricsFromVideo(context, video, modelDocuments)
+        raster != null -> withTemporaryLyricDocument(context, raster.first, ".raster", MAX_RASTER_LYRIC_BYTES.toLong()) {
+            withLyricDocumentOcr(context, modelDocuments) { recognize ->
+                readRasterImageLyrics(it, raster.second, recognize)
+            }
         }
         subtitles.size == 1 && modelDocuments.isEmpty() -> {
             val file = subtitles.single()
@@ -116,6 +134,13 @@ internal suspend fun readImportedLyrics(
                 return packaged?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
             }
             when (extension) {
+                in lyricWebBookExtensions -> withTemporaryLyricDocument(context, file, ".webbook", MAX_LYRIC_DOC_SIZE) {
+                    decodeWebBookLyrics(it, requireNotNull(extension))
+                }
+                in lyricExtendedArchives -> withTemporaryLyricDocument(context, file, ".package", MAX_LYRIC_CONTAINER_BYTES) {
+                    val coroutine = currentCoroutineContext()
+                    decodeExtendedLyricArchive(it, requireNotNull(name)) { coroutine.ensureActive() }
+                }
                 "csv", "tsv", "kleproj", "emk", "json", "yaml", "yml", "xml", "rtf", "svg", "pb", "protobuf" ->
                     decodeLyricFile(readLocalBytes(context, file, MAX_GENERIC_LYRIC_INPUT_BYTES) ?: return null, name)
                 "osz", "oszl", "yargsong", "kai" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_ARCHIVE_SIZE) {
@@ -154,6 +179,33 @@ internal suspend fun readImportedLyrics(
         else -> null
     }
     return decoded?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
+}
+
+private val lyricWebBookExtensions = setOf("html", "htm", "mhtml", "webarchive", "epub", "mobi", "azw3", "fb2", "djvu", "chm")
+private val lyricExtendedArchives = setOf("7z", "rar", "tar", "bz2", "xz", "zst", "cab", "deb", "rpm", "apk")
+private val lyricRasterExtensions = setOf("png", "jpg", "jpeg", "bmp", "gif", "tiff", "webp", "heic", "avif", "dng")
+private val lyricVideoExtensions = setOf("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "ts", "m2ts", "mpg")
+private const val MAX_CACHED_LYRIC_VIDEO = 256L * 1024 * 1024
+
+private suspend fun readLyricsFromVideo(context: Context, uri: Uri, models: List<Uri>): String? {
+    val coroutine = currentCoroutineContext()
+    suspend fun read(file: File): String? {
+        coroutine.ensureActive()
+        val records = readVideoLyricRecords(file) ?: return null
+        coroutine.ensureActive()
+        return decodeVideoLyricSource(records)
+            ?: recognizeTimedBitmapLyrics(context, decodeVideoBitmapLyricCues(records), models)
+    }
+    val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+    if (descriptor != null) {
+        descriptor.use { local ->
+            if (local.statSize > 0) {
+                val path = File("/proc/self/fd/${local.fd}")
+                if (path.isFile) return read(path)
+            }
+        }
+    }
+    return withTemporaryLyricDocument(context, uri, ".video", MAX_CACHED_LYRIC_VIDEO, ::read)
 }
 
 private const val MAX_LYRIC_ARCHIVE_SIZE = 512L * 1024 * 1024

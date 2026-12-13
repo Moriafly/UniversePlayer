@@ -5,6 +5,7 @@ mod convolver;
 mod decoder;
 mod source_spectrogram;
 mod usb;
+mod video_lyrics;
 mod waveform_peaks;
 mod wim_lyrics;
 

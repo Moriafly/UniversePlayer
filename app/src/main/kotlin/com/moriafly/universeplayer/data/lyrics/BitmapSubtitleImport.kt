@@ -73,7 +73,6 @@ internal suspend fun readBitmapSubtitleLyrics(
     extension: String,
     modelDocuments: List<Uri>,
 ): String? {
-    val (root, languages) = loadSubtitleModels(context, modelDocuments)
     val cues = when (extension) {
         "sup" -> bitmapSubtitleCues(readLocalBytes(context, uri, MAX_BITMAP_SUBTITLE_BYTES) ?: return null)
         "cdg" -> cdgSubtitleCues(readLocalBytes(context, uri, MAX_BITMAP_SUBTITLE_BYTES) ?: return null)
@@ -91,8 +90,16 @@ internal suspend fun readBitmapSubtitleLyrics(
         }
         else -> return null
     }
-    if (cues.isEmpty()) return null
+    return recognizeTimedBitmapLyrics(context, cues, modelDocuments)
+}
 
+internal suspend fun recognizeTimedBitmapLyrics(
+    context: Context,
+    cues: List<BitmapSubtitleCue>,
+    modelDocuments: List<Uri>,
+): String? {
+    if (cues.isEmpty()) return null
+    val (root, languages) = loadSubtitleModels(context, modelDocuments)
     val engine = TessBaseAPI()
     try {
         check(engine.init(root.absolutePath, languages))
@@ -174,11 +181,15 @@ private fun clock(milliseconds: Long): String {
     return String.format(Locale.ROOT, "%02d:%02d:%02d,%03d", h, m, s, milliseconds % 1000)
 }
 
-/** Load OCR models only if the system PDF reader encounters a page without visible text. */
-internal suspend fun readPdfDocumentLyrics(context: Context, file: File, modelDocuments: List<Uri>): String? {
+/** Document-like OCR loads its language models lazily, and never retains the caller's bitmap. */
+internal suspend fun withLyricDocumentOcr(
+    context: Context,
+    modelDocuments: List<Uri>,
+    read: suspend ((Bitmap) -> String) -> String?,
+): String? {
     var engine: TessBaseAPI? = null
     try {
-        return readPdfLyrics(file) { bitmap ->
+        return read { bitmap ->
             val reader = engine ?: run {
                 val (root, languages) = loadSubtitleModels(context, modelDocuments)
                 TessBaseAPI().also { created ->
@@ -198,3 +209,7 @@ internal suspend fun readPdfDocumentLyrics(context: Context, file: File, modelDo
         engine?.recycle()
     }
 }
+
+/** Load OCR models only if the system PDF reader encounters a page without visible text. */
+internal suspend fun readPdfDocumentLyrics(context: Context, file: File, modelDocuments: List<Uri>): String? =
+    withLyricDocumentOcr(context, modelDocuments) { recognize -> readPdfLyrics(file, recognize = recognize) }

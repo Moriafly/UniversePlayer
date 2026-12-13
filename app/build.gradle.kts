@@ -29,6 +29,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
+    // Several archive backends contribute their own notices at the same resource paths.
+    packaging.resources.merges += setOf("META-INF/LICENSE.txt", "META-INF/NOTICE.txt")
+
     buildFeatures.compose = true
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
 }

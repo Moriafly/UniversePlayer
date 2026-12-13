@@ -51,7 +51,7 @@ cd "$work_dir/objects"
   --enable-version3 --enable-avformat --enable-avcodec --enable-avutil --enable-swresample --enable-avfilter \
   --enable-filter=abuffer,abuffersink,atempo \
   --enable-protocol=fd \
-  --enable-demuxer=aac,ac3,eac3,aiff,ape,asf,caf,dsf,flac,iff,matroska,mov,mp3,mpegts,ogg,tta,wav,wv \
+  --enable-demuxer=aac,ac3,eac3,aiff,ape,asf,ass,avi,caf,dsf,flac,flv,iff,matroska,mov,mp3,mpegps,mpegts,ogg,srt,tta,wav,wv \
   --enable-parser=aac,ac3,flac,mpegaudio,opus,vorbis \
   --enable-decoder=aac,ac3,eac3,alac,ape,flac,mp3float,opus,vorbis,tta,wavpack \
   --enable-decoder=wmav1,wmav2,wmapro,wmalossless,wmavoice \

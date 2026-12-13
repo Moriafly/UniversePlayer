@@ -134,7 +134,7 @@ private fun readAss(source: String, ssa: Boolean): List<LyricLine> = buildList {
     }
 }
 
-private fun cleanAssText(payload: String): String = buildString {
+internal fun cleanAssText(payload: String): String = buildString {
     var cursor = 0
     var drawing = false
     for (match in assOverride.findAll(payload)) {
