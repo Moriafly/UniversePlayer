@@ -23,6 +23,7 @@ android {
 
 dependencies {
     implementation(libs.snakeyaml)
+    implementation("org.brotli:dec:0.1.2")
     implementation("org.jsoup:jsoup:1.21.2")
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("org.tukaani:xz:1.10")

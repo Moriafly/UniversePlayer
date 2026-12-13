@@ -6,6 +6,10 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.moriafly.universeplayer.data.library.readLocalBytes
 import com.moriafly.universeplayer.lyrics.decodeBlendLyrics
+import com.moriafly.universeplayer.lyrics.additionalLyricFileLimit
+import com.moriafly.universeplayer.lyrics.decodeAdditionalLyricDocument
+import com.moriafly.universeplayer.lyrics.decodeUnrealStringTableLyrics
+import com.moriafly.universeplayer.lyrics.MAX_UNREAL_LYRIC_BYTES
 import com.moriafly.universeplayer.lyrics.decodeVideoLyricSource
 import com.moriafly.universeplayer.lyrics.decodeVideoBitmapLyricCues
 import com.moriafly.universeplayer.lyrics.decodeWebBookLyrics
@@ -63,6 +67,19 @@ internal suspend fun readImportedLyrics(
         return readAudioLyrics(context, file, requireNotNull(name), model, model?.let(named::get), beforeAudioTranscription)
             ?.takeIf { lyricSourceFits(it.source) }
     }
+    if (sources.size == 2) {
+        val asset = sources.singleOrNull { named.getValue(it)?.endsWith(".uasset", true) == true }
+        val payload = sources.singleOrNull { named.getValue(it)?.endsWith(".uexp", true) == true }
+        if (asset != null && payload != null) {
+            val sameName = named.getValue(asset)?.substringBeforeLast('.')?.equals(
+                named.getValue(payload)?.substringBeforeLast('.'), ignoreCase = true,
+            )
+            if (sameName != true) return null
+            val header = readLocalBytes(context, asset, MAX_UNREAL_LYRIC_BYTES) ?: return null
+            val exports = readLocalBytes(context, payload, MAX_UNREAL_LYRIC_BYTES) ?: return null
+            return decodeUnrealStringTableLyrics(header, exports)?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
+        }
+    }
     val modelDocuments = sources.filter { named.getValue(it)?.endsWith(".traineddata", true) == true }
     val subtitles = sources.filterNot(modelDocuments::contains)
     val index = subtitles.singleOrNull { named.getValue(it)?.endsWith(".idx", true) == true }
@@ -114,6 +131,14 @@ internal suspend fun readImportedLyrics(
                 }
                 val contents = readLocalBytes(context, file, MAX_GENERIC_LYRIC_INPUT_BYTES)
                     ?.let { decodeLyricFile(it, name) }
+                return contents?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
+            }
+            val extendedLimit = name?.let(::additionalLyricFileLimit)
+            if (extendedLimit != null) {
+                val coroutine = currentCoroutineContext()
+                val contents = withTemporaryLyricDocument(context, file, ".lyric-projection", extendedLimit) { local ->
+                    decodeAdditionalLyricDocument(local, requireNotNull(name)) { coroutine.ensureActive() }
+                }
                 return contents?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
             }
             val extension = name?.substringAfterLast('.', "")?.lowercase()
