@@ -13,19 +13,22 @@ private val notationExtensions = setOf("musicxml", "mxl", "mscx", "mscz", "abc",
 private val presentationFiles = setOf("pro4", "pro5", "pro6", "ews", "show", "sng")
 private val presentationBFiles = setOf("onsong", "onsongarchive", "osj", "ospres", "osservice", "ossong", "sbp", "sbpbackup", "sbs", "songpro")
 private val modernPresentationFiles = setOf("probundle", "proplaylist")
+private val singingSynthJsonFiles = setOf("ds", "dspx", "nn", "s5p", "svp", "ppsf")
+private val singingSynthNativeFiles = setOf("dv", "sk", "mtp", "svip3")
 private val captureExtensions = setOf("har", "pcap", "pcapng")
 
 /** Bounds for the originally uploaded document. Inner parsers impose separate work and text limits. */
 fun additionalLyricFileLimit(name: String): Long? = when (name.substringAfterLast('.', "").lowercase()) {
     "har", in emailExtensions -> 64L * 1024 * 1024
-    "pcap", "pcapng" -> 16L * 1024 * 1024
+    "pcap", "pcapng", "svip" -> 16L * 1024 * 1024
     "prproj" -> 16L * 1024 * 1024
     "aep" -> 32L * 1024 * 1024
     in executableExtensions, "kmz", "fits", "fit", "fts" -> 32L * 1024 * 1024
     in legacyScoreLyricExtensions, "musx", "ove", "scw" -> 24L * 1024 * 1024
     in presentationBFiles, in modernPresentationFiles -> 32L * 1024 * 1024
     in objectExtensions, in presentationFiles -> 2L * 1024 * 1024
-    in fontExtensions, in scientificExtensions, in projectExtensions, in notationExtensions -> 8L * 1024 * 1024
+    in fontExtensions, in scientificExtensions, in projectExtensions, in notationExtensions,
+    in singingSynthJsonFiles, in singingSynthNativeFiles, "gj", "ps_project", "msq" -> 8L * 1024 * 1024
     else -> null
 }
 
@@ -44,6 +47,12 @@ fun decodeAdditionalLyricDocument(file: File, name: String, checkActive: () -> U
                 if (bytes.size > limit) return null
                 checkActive()
                 when (extension) {
+                    in singingSynthJsonFiles -> decodeSingingSynthALyrics(bytes, extension)
+                    in singingSynthNativeFiles -> decodeSingingSynthANativeLyrics(bytes, extension)
+                    "gj" -> decodeGjgjLyrics(bytes)
+                    "svip" -> decodeXStudioNrbfLyrics(bytes)
+                    "ps_project" -> decodePocketSingerLyrics(bytes)
+                    "msq" -> decodeMikotoSequenceLyrics(bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF"))
                     in legacyScoreLyricExtensions -> decodeLegacyScoreLyrics(bytes, extension)
                     "musx" -> decodeFinaleScoreLyrics(bytes)
                     "ove", "scw" -> decodeOvertureScoreLyrics(bytes)
