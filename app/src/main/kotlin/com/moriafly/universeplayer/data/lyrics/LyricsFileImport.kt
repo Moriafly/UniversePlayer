@@ -9,12 +9,16 @@ import com.moriafly.universeplayer.lyrics.decodeBlendLyrics
 import com.moriafly.universeplayer.lyrics.decodeDesignPackageLyrics
 import com.moriafly.universeplayer.lyrics.decodeDiskImageLyrics
 import com.moriafly.universeplayer.lyrics.decodeDwgLyricRecords
+import com.moriafly.universeplayer.lyrics.decodeLyricContainer
 import com.moriafly.universeplayer.lyrics.decodeLyricFile
 import com.moriafly.universeplayer.lyrics.isLyricDiskImage
+import com.moriafly.universeplayer.lyrics.isLyricContainer
 import com.moriafly.universeplayer.lyrics.decodeLyricsArchive
 import com.moriafly.universeplayer.lyrics.decodeOfficeLyrics
 import com.moriafly.universeplayer.lyrics.decodeTabularLyrics
 import com.moriafly.universeplayer.lyrics.MAX_TABULAR_LYRIC_BYTES
+import com.moriafly.universeplayer.lyrics.MAX_GENERIC_LYRIC_INPUT_BYTES
+import com.moriafly.universeplayer.lyrics.MAX_LYRIC_CONTAINER_BYTES
 import com.moriafly.universeplayer.lyrics.MAX_MODEL_LYRIC_BYTES
 import com.moriafly.universeplayer.lyrics.MAX_RASTER_LYRIC_DESIGN_BYTES
 import com.moriafly.universeplayer.playback.readDwgLyricRecords
@@ -77,7 +81,26 @@ internal suspend fun readImportedLyrics(
             if (name != null && isLyricDiskImage(name)) {
                 return readImageLyrics(context, file, name)?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
             }
-            when (name?.substringAfterLast('.', "")?.lowercase()) {
+            val extension = name?.substringAfterLast('.', "")?.lowercase()
+            if (name != null && (isLyricContainer(name) || extension in setOf("db", "sqlite", "sqlite3"))) {
+                val coroutine = currentCoroutineContext()
+                val packaged = withTemporaryLyricDocument(context, file, ".lyric-data", MAX_LYRIC_CONTAINER_BYTES) { local ->
+                    val sqlite = local.inputStream().use {
+                        it.readNBytes(16).contentEquals("SQLite format 3\u0000".encodeToByteArray())
+                    }
+                    if (sqlite && extension in setOf("db", "sqlite", "sqlite3", "archive", "backup", "bin", "project")) {
+                        readSqliteLyrics(local)
+                    } else if (extension in setOf("db", "sqlite", "sqlite3")) {
+                        null
+                    } else {
+                        decodeLyricContainer(local, name) { coroutine.ensureActive() }
+                    }
+                }
+                return packaged?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
+            }
+            when (extension) {
+                "csv", "tsv", "json", "yaml", "yml", "xml", "rtf", "svg", "pb", "protobuf" ->
+                    decodeLyricFile(readLocalBytes(context, file, MAX_GENERIC_LYRIC_INPUT_BYTES) ?: return null, name)
                 "osz", "oszl", "yargsong" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_ARCHIVE_SIZE) {
                     decodeLyricsArchive(it, requireNotNull(name))
                 }

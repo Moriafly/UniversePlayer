@@ -14,6 +14,41 @@ private val legacyChineseLyrics = setOf("ksc", "trc", "qrc", "lrc", "lrcx")
 /** Convert a local lyric file into the source text used by the editor and player. */
 fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     val extension = fileName?.substringAfterLast('.', "")?.lowercase()
+    val compoundLyricsfile = fileName?.endsWith(".lyricsfile.yaml", true) == true ||
+        fileName?.endsWith(".lyricsfile.yml", true) == true
+    if (extension == "gz") {
+        return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
+            ?.let { decodeGzipLyricBytes(it, requireNotNull(fileName)) }?.takeIf(::validLyricSource)
+    }
+    if (extension in setOf("archive", "backup", "bin", "project")) {
+        return decodeWrappedLyricBytes(bytes, requireNotNull(fileName))?.takeIf(::validLyricSource)
+    }
+    val structured = extension in setOf("json", "yaml", "yml") && !compoundLyricsfile
+    when (extension) {
+        "zip", "db", "sqlite", "sqlite3" -> return null // use the seekable import route
+        "csv", "tsv" -> return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
+            ?.let { decodeDelimitedLyrics(it, extension) }?.takeIf(::validLyricSource)
+        "pb", "protobuf" -> return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
+            ?.let(::decodeProtobufLyrics)?.takeIf(::validLyricSource)
+        "rtf", "svg" -> return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
+            ?.let { decodeGenericMarkupLyrics(it, extension) }?.takeIf(::validLyricSource)
+        "xml" -> {
+            if (bytes.size > MAX_GENERIC_LYRIC_INPUT_BYTES) return null
+            val text = genericLyricText(bytes)?.takeIf { it.trimStart().startsWith('<') }
+            if (text != null && (text.contains("<!DOCTYPE", true) || text.contains("<!ENTITY", true))) return null
+            if (text != null && validLyricSource(text) && lyricsFormat(text) in xmlLyricFormats && canSaveLyrics(text)) return text
+            return decodeGenericMarkupLyrics(bytes, extension)?.takeIf(::validLyricSource)
+        }
+    }
+    if (structured) {
+        if (bytes.size > MAX_GENERIC_LYRIC_INPUT_BYTES) return null
+        val text = genericLyricText(bytes) ?: return null
+        if (extension == "json" && validLyricSource(text) &&
+            detectYouTubeSubtitleLyrics(text) == LyricsFormat.JSON3 &&
+            readYouTubeSubtitleLyrics(text, LyricsFormat.JSON3).any { it.text.isNotBlank() }
+        ) return text
+        return decodeGenericStructuredLyrics(text, requireNotNull(extension))?.takeIf(::validLyricSource)
+    }
     when (extension) {
         "psd", "xcf" -> return bytes.takeIf { it.size in 1..MAX_RASTER_LYRIC_DESIGN_BYTES }
             ?.let { decodeRasterDesignLyrics(it, extension) }?.takeIf(::validLyricSource)
@@ -162,3 +197,10 @@ private fun decodeArchiveLyricsMember(name: String, bytes: ByteArray): String? =
 fun decodeOfficeLyrics(file: File, fileName: String): String? =
     readOfficeLyrics(file, fileName.substringAfterLast('.', "").lowercase(), ::readStaticVbaLyrics)
         ?.takeIf(::validLyricSource)
+
+private val xmlLyricFormats = setOf(
+    LyricsFormat.TTML, LyricsFormat.SRV1, LyricsFormat.SRV2, LyricsFormat.SRV3,
+    LyricsFormat.CMML, LyricsFormat.REALTEXT, LyricsFormat.SAMI, LyricsFormat.SMIL,
+    LyricsFormat.SMILTEXT, LyricsFormat.TEXML, LyricsFormat.TTXT, LyricsFormat.USF,
+    LyricsFormat.WSY,
+)

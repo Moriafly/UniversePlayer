@@ -4,7 +4,7 @@ package com.moriafly.universeplayer.lyrics
 internal fun karaokeImportSource(lines: List<LyricLine>): String? {
     val meaningful = lines.filter { it.text.isNotBlank() }
     if (meaningful.isEmpty()) return null
-    if (meaningful.all { it.timeMillis < 0 && it.words.isEmpty() && it.companions.isEmpty() }) {
+    if (meaningful.all { it.timeMillis < 0 && it.words.isEmpty() && it.companions.isEmpty() && '\n' !in it.text }) {
         return meaningful.joinToString("\n", transform = LyricLine::text)
     }
     return buildString {

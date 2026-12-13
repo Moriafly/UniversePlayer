@@ -24,6 +24,12 @@ fun decodeTabularLyrics(file: File, fileName: String): String? {
     return fitTabularSource(mapLyricSheets(sheets))
 }
 
+internal fun mapDelimitedLyricSheet(sheet: LyricSheet): String? {
+    val header = sheet.rows.firstOrNull { row -> row.any(String::isNotBlank) } ?: return null
+    if (header.mapIndexedNotNull { index, cell -> columnFor(cell, index) }.none { it.kind == ColumnKind.LYRICS }) return null
+    return fitTabularSource(mapLyricSheets(listOf(sheet)))
+}
+
 // Playback storage is bounded even when the container is much larger. Keep a whole-line prefix.
 private fun fitTabularSource(lines: List<LyricLine>): String? {
     fun source(count: Int): String? = karaokeImportSource(lines.take(count))
