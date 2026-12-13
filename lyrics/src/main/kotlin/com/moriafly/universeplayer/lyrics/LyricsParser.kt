@@ -35,6 +35,41 @@ enum class LyricsFormat(val extension: String, val mimeType: String) {
     LYL("lyl", "application/octet-stream"),
     LYS("lys", "application/octet-stream"),
     LQE("lqe", "application/octet-stream"),
+    QTTEXT("qttext", "text/plain"),
+    VSF("vsf", "text/plain"),
+    S2K("s2k", "text/plain"),
+    SSTS("ssts", "text/plain"),
+    STREAM_SST("sst", "text/plain"),
+    JSON3("json3", "application/json"),
+    SRV1("srv1", "application/xml"),
+    SRV2("srv2", "application/xml"),
+    SRV3("srv3", "application/xml"),
+    SBV("sbv", "text/plain"),
+    AQT("aqt", "text/plain"),
+    DKS("dks", "text/plain"),
+    JSS("jss", "text/plain"),
+    MPL2("mpl2", "text/plain"),
+    MPSUB("mpsub", "text/plain"),
+    PJS("pjs", "text/plain"),
+    MICRODVD("sub", "text/plain"),
+    SUBVIEWER("sub", "text/plain"),
+    SBT("sbt", "text/plain"),
+    SST("sst", "text/plain"),
+    VKT("vkt", "text/plain"),
+    ZEG("zeg", "text/plain"),
+    CMML("cmml", "application/xml"),
+    REALTEXT("rt", "application/xml"),
+    SAMI("sami", "text/plain"),
+    SMIL("smil", "application/xml"),
+    SMILTEXT("smiltext", "application/xml"),
+    TEXML("texml", "application/xml"),
+    TTXT("ttxt", "application/xml"),
+    USF("usf", "application/xml"),
+    SCC("scc", "text/plain"),
+    TTS("tts", "text/plain"),
+    MCC("mcc", "text/plain"),
+    ZRCE("zrce", "application/octet-stream"),
+    STL("stl", "text/plain"),
     ;
 
     val supportsLrcSynchronization: Boolean get() = this == TEXT || this == LRC
@@ -44,8 +79,15 @@ fun lyricsFormat(source: String): LyricsFormat {
     val text = source.removePrefix("\uFEFF")
     if (ttmlRoot.containsMatchIn(text)) return LyricsFormat.TTML
     detectSubtitleFormat(text)?.let { return it }
+    if (detectZrce(text)) return LyricsFormat.ZRCE
+    if (isQuickTimeText(text)) return LyricsFormat.QTTEXT
     detectStructuredLyrics(text)?.let { return it }
     detectExtendedLrc(text)?.let { return it }
+    detectYouTubeSubtitleLyrics(text)?.let { return it }
+    detectMarkupSubtitleLyrics(text)?.let { return it }
+    detectWorkshopSubtitles(text)?.let { return it }
+    detectBroadcastSubtitleLyrics(text)?.let { return it }
+    detectLegacySubtitleLyrics(text)?.let { return it }
     detectPlatformLyrics(text)?.let { return it }
     detectKaraokeLyrics(text)?.let { return it }
     if (looksLikeSpl(text)) return LyricsFormat.SPL
@@ -77,8 +119,18 @@ fun parseLyrics(source: String): List<LyricLine> {
     if (text.isBlank()) return emptyList()
     return when (val format = lyricsFormat(text)) {
         LyricsFormat.TEXT, LyricsFormat.LRC -> readLrc(text)
+        LyricsFormat.JSON3, LyricsFormat.SRV1, LyricsFormat.SRV2, LyricsFormat.SRV3, LyricsFormat.SBV -> readYouTubeSubtitleLyrics(text, format)
+        LyricsFormat.AQT, LyricsFormat.DKS, LyricsFormat.JSS, LyricsFormat.MPL2, LyricsFormat.MPSUB,
+        LyricsFormat.PJS, LyricsFormat.MICRODVD, LyricsFormat.SUBVIEWER, LyricsFormat.SBT, LyricsFormat.SST,
+        LyricsFormat.VKT, LyricsFormat.ZEG -> readLegacySubtitleLyrics(text, format)
+        LyricsFormat.CMML, LyricsFormat.REALTEXT, LyricsFormat.SAMI, LyricsFormat.SMIL, LyricsFormat.SMILTEXT,
+        LyricsFormat.TEXML, LyricsFormat.TTXT, LyricsFormat.USF -> readMarkupSubtitleLyrics(text, format)
+        LyricsFormat.SCC, LyricsFormat.TTS, LyricsFormat.STL, LyricsFormat.MCC -> readBroadcastSubtitleLyrics(text, format)
         LyricsFormat.TTML -> runCatching { readTtml(text) }.getOrDefault(emptyList()).sortedBy(LyricLine::timeMillis)
         LyricsFormat.SPL -> readSpl(text)
+        LyricsFormat.QTTEXT -> readQuickTimeText(text)
+        LyricsFormat.ZRCE -> readZrce(text)
+        LyricsFormat.VSF, LyricsFormat.S2K, LyricsFormat.SSTS, LyricsFormat.STREAM_SST -> readWorkshopSubtitles(text, format)
         LyricsFormat.ASS, LyricsFormat.SSA, LyricsFormat.SRT, LyricsFormat.WEBVTT -> readSubtitles(text, format)
         LyricsFormat.ALRC, LyricsFormat.LRCV2, LyricsFormat.LRCX -> readExtendedLrc(text, format)
         LyricsFormat.KRC, LyricsFormat.YRC, LyricsFormat.QRC, LyricsFormat.MRC -> readPlatformLyrics(text, format)
@@ -152,22 +204,8 @@ internal fun lrcTime(value: String): Long? {
     return minutes * 60_000 + seconds * 1000 + millis
 }
 
-private fun timeMillis(text: String): Long? {
-    val value = text.trim()
-    if (value.endsWith("ms")) return value.dropLast(2).toDoubleOrNull()?.takeIf(Double::isFinite)?.toLong()
-    if (value.endsWith('s')) return value.dropLast(1).toDoubleOrNull()?.takeIf(Double::isFinite)?.times(1000)?.toLong()
-    if (':' !in value) {
-        return value.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }?.times(1000)?.toLong()
-    }
-    val parts = value.split(':')
-    if (parts.size !in 2..3) return null
-    val seconds = parts.last().toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..<60.0 } ?: return null
-    val minutes = parts[parts.size - 2].toIntOrNull()?.takeIf { it in 0..1440 } ?: return null
-    val hours = if (parts.size == 3) parts.first().toIntOrNull()?.takeIf { it in 0..24 } ?: return null else 0
-    return hours * 3_600_000L + minutes * 60_000L + (seconds * 1000).toLong()
-}
-
 private fun readTtml(source: String): List<LyricLine> {
+    if (source.contains("<!DOCTYPE", ignoreCase = true)) return emptyList()
     val parser = Xml.newPullParser().apply {
         setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
         setInput(source.reader())
@@ -176,6 +214,7 @@ private fun readTtml(source: String): List<LyricLine> {
     val supplements = mutableMapOf<String, MutableList<LyricCompanion>>()
     var container: LyricCompanionKind? = null
     var containerDepth = -1
+    var timing = TtmlTiming()
     while (true) {
         when (parser.next()) {
             XmlPullParser.END_DOCUMENT -> break
@@ -184,6 +223,13 @@ private fun readTtml(source: String): List<LyricLine> {
                 containerDepth = -1
             }
             XmlPullParser.START_TAG -> when (parser.name) {
+                "tt" -> if (parser.depth == 1) {
+                    timing = TtmlTiming(
+                        parser.attribute("frameRate"), parser.attribute("frameRateMultiplier"),
+                        parser.attribute("subFrameRate"), parser.attribute("tickRate"),
+                        parser.attribute("timeBase"), parser.attribute("dropMode"),
+                    )
+                }
                 "translation", "transliteration" -> {
                     container = if (parser.name == "translation") {
                         LyricCompanionKind.TRANSLATION
@@ -194,15 +240,17 @@ private fun readTtml(source: String): List<LyricLine> {
                     val kind = container
                     val key = parser.attribute("for")
                     if (kind != null && key != null) {
-                        val text = parser.readLyricText().main.text.toString().trim()
+                        val text = parser.readLyricText(timing).main.text.toString().trim()
                         if (text.isNotEmpty()) supplements.getOrPut(key, ::mutableListOf).add(LyricCompanion(kind, text))
                     }
                 }
                 "p" -> {
-                    val start = parser.attribute("begin")?.let(::timeMillis) ?: -1
-                    val end = parser.attribute("end")?.let(::timeMillis)?.takeIf { it > start }
+                    val rawBegin = parser.attribute("begin")
+                    val start = rawBegin?.let(timing::parse) ?: -1
+                    val end = parser.timedEnd(timing, start.takeIf { it >= 0 })
                     val key = parser.attribute("key")
-                    val body = parser.readLyricText()
+                    val body = parser.readLyricText(timing)
+                    if (rawBegin != null && start < 0) continue
                     val raw = body.main.text.toString()
                     val text = raw.trim()
                     if (text.isNotEmpty()) {
@@ -240,7 +288,15 @@ private data class TtmlFrame(
 
 private data class TtmlLyricText(val main: TtmlText, val companions: List<LyricCompanion>)
 
-private fun XmlPullParser.readLyricText(): TtmlLyricText {
+private fun XmlPullParser.timedEnd(timing: TtmlTiming, start: Long?): Long? {
+    val explicit = attribute("end")?.let(timing::parse)
+    val durationEnd = attribute("dur")?.let(timing::parse)?.let { duration ->
+        start?.takeIf { duration <= Long.MAX_VALUE - it }?.plus(duration)
+    }
+    return listOfNotNull(explicit, durationEnd).minOrNull()?.takeIf { start == null || it > start }
+}
+
+private fun XmlPullParser.readLyricText(timing: TtmlTiming): TtmlLyricText {
     val main = TtmlText()
     val companions = mutableListOf<LyricCompanion>()
     val stack = ArrayDeque<TtmlFrame>()
@@ -258,12 +314,8 @@ private fun XmlPullParser.readLyricText(): TtmlLyricText {
                 }
                 val target = if (role == null) parent.text else TtmlText()
                 if (name == "br") target.text.append('\n')
-                stack.add(TtmlFrame(
-                    target,
-                    attribute("begin")?.let(::timeMillis) ?: parent.begin,
-                    attribute("end")?.let(::timeMillis) ?: parent.end,
-                    role,
-                ))
+                val begin = attribute("begin")?.let(timing::parse) ?: parent.begin
+                stack.add(TtmlFrame(target, begin, timedEnd(timing, begin) ?: parent.end, role))
             }
             XmlPullParser.TEXT -> {
                 val value = text.orEmpty()
