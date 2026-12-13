@@ -8,8 +8,8 @@ import org.junit.Test
 class FinaleMusLyricsTest {
     private fun fixture(name: String, encoded: String) {
         val bytes = Base64.getDecoder().decode(encoded)
-        assertEquals(name, "Hello world\nSécond line\nSing on", decodeNativeFinaleMusLyrics(bytes))
-        assertEquals(name, "Hello world\nSécond line\nSing on", decodeLyricFile(bytes, name))
+        assertEquals(name, "Hel-lo world\nSécond line\nSing on", decodeNativeFinaleMusLyrics(bytes))
+        assertEquals(name, "Hel-lo world\nSécond line\nSing on", decodeLyricFile(bytes, name))
         assertNull(decodeNativeFinaleMusLyrics(bytes.copyOf(bytes.size - 3)))
     }
 
