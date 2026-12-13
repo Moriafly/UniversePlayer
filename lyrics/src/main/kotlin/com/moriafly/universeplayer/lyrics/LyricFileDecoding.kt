@@ -50,7 +50,14 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
             ?.let(::decodeBccLyrics)?.takeIf(::validLyricSource)
         "kleproj" -> return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
             ?.let(::decodeKleProjectLyrics)?.takeIf(::validLyricSource)
-        "kai" -> return null // uses a seekable archive
+        "kai", "kma" -> return null // use the seekable file and bitmap routes
+        "mid", "midi", "kar", "rmi", "rmid" ->
+            return decodeMidiLyricFile(bytes, extension)?.takeIf(::validLyricSource)
+        "ost", "openlyrics", "opensong", "sbsong" ->
+            return decodeWorshipSongLyrics(bytes, extension)?.takeIf(::validLyricSource)
+        "cho", "chopro", "chordpro", "chord", "pro", "chordtxt", "crd" ->
+            return bytes.takeIf { it.size <= MAX_LYRIC_BYTES }?.let(::genericLyricText)
+                ?.let { decodeTextChordSheet(it, extension) }?.takeIf(::validLyricSource)
         "cpm" -> return bytes.takeIf { it.size <= 1_048_576 }?.let(::genericLyricText)
             ?.let(::decodeChordProLyrics)?.takeIf(::validLyricSource)
         "csvh", "csvm" -> return bytes.takeIf { it.size <= 1_048_576 }
@@ -112,7 +119,7 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     }
     if (bytes.isEmpty() || bytes.size > MAX_LYRIC_BYTES) return null
     if (hasMidiKaraokeHeader(bytes)) return decodeMidiKaraoke(bytes)?.takeIf(::validLyricSource)
-    if (extension == "kar" || extension == "yargsong") return null
+    if (extension == "yargsong") return null
     if (hasBinaryKrcHeader(bytes)) return decodeBinaryKrc(bytes)?.takeIf(::validLyricSource)
     if (hasBinaryQrcHeader(bytes)) return decodeBinaryQrc(bytes)?.takeIf(::validLyricSource)
     if (hasEbuStlHeader(bytes)) return decodeEbuStl(bytes)?.takeIf(::validLyricSource)

@@ -61,7 +61,7 @@ private data class Column(val kind: ColumnKind, val index: Int, val unit: TimeUn
 private data class SheetLyric(val ordinal: Int, val line: LyricLine)
 private data class MappedSheet(val companionKind: LyricCompanionKind?, val lines: List<SheetLyric>)
 
-private val lyricNames = setOf("lyric", "lyrics", "text", "line", "lyricline", "original", "originaltext", "content", "歌词", "原文", "歌词原文", "文本")
+private val tabularLyricNames = setOf("lyric", "lyrics", "text", "line", "lyricline", "original", "originaltext", "content", "歌词", "原文", "歌词原文", "文本")
 private val translationNames = setOf("translation", "translations", "translated", "translatedtext", "trans", "翻译", "译文", "译词", "歌词译文")
 private val romanizationNames = setOf("romanization", "romanisation", "pronunciation", "transliteration", "pinyin", "音译", "罗马音", "拼音")
 private val startNames = setOf("time", "start", "timestamp", "starttime", "begin", "offset", "at", "开始", "时间", "开始时间", "时间戳", "起点", "秒", "毫秒")
@@ -83,7 +83,7 @@ private fun companionHeading(key: String): ColumnKind? = when {
 
 private fun columnFor(value: String, index: Int): Column? {
     val key = normalizeHeading(value)
-    if (key in lyricNames) return Column(ColumnKind.LYRICS, index)
+    if (key in tabularLyricNames) return Column(ColumnKind.LYRICS, index)
     companionHeading(key)?.let { return Column(it, index) }
     if (key in startNames) return Column(ColumnKind.START, index, if (key == "毫秒") TimeUnit.MILLIS else TimeUnit.SECONDS)
     if (key in endNames) return Column(ColumnKind.END, index)

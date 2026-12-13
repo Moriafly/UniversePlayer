@@ -9,6 +9,8 @@ import com.moriafly.universeplayer.lyrics.decodeBlendLyrics
 import com.moriafly.universeplayer.lyrics.additionalLyricFileLimit
 import com.moriafly.universeplayer.lyrics.decodeAdditionalLyricDocument
 import com.moriafly.universeplayer.lyrics.decodeUnrealStringTableLyrics
+import com.moriafly.universeplayer.lyrics.MAX_HOSTER_KMA_LYRIC_BYTES
+import com.moriafly.universeplayer.lyrics.hosterKmaLyricCues
 import com.moriafly.universeplayer.lyrics.MAX_UNREAL_LYRIC_BYTES
 import com.moriafly.universeplayer.lyrics.decodeVideoLyricSource
 import com.moriafly.universeplayer.lyrics.decodeVideoBitmapLyricCues
@@ -87,6 +89,7 @@ internal suspend fun readImportedLyrics(
         val extension = named.getValue(file)?.substringAfterLast('.', "")?.lowercase()
         if (extension in setOf("sup", "cdg")) file to requireNotNull(extension) else null
     }
+    val hosterKma = subtitles.singleOrNull()?.takeIf { named.getValue(it)?.endsWith(".kma", true) == true }
     val pdf = subtitles.singleOrNull()?.takeIf { named.getValue(it)?.endsWith(".pdf", true) == true }
     val raster = subtitles.singleOrNull()?.let { file ->
         val extension = named.getValue(file)?.substringAfterLast('.', "")?.lowercase()
@@ -103,6 +106,9 @@ internal suspend fun readImportedLyrics(
         bitmapFile != null -> readBitmapSubtitleLyrics(
             context, bitmapFile.first, null, bitmapFile.second, modelDocuments,
         )
+        hosterKma != null -> withTemporaryLyricDocument(context, hosterKma, ".kma", MAX_HOSTER_KMA_LYRIC_BYTES) {
+            recognizeTimedBitmapLyrics(context, hosterKmaLyricCues(it), modelDocuments)
+        }
         pdf != null -> withTemporaryLyricDocument(context, pdf, ".pdf", MAX_PDF_LYRIC_BYTES.toLong()) {
             readPdfDocumentLyrics(context, it, modelDocuments)
         }
@@ -166,7 +172,8 @@ internal suspend fun readImportedLyrics(
                     val coroutine = currentCoroutineContext()
                     decodeExtendedLyricArchive(it, requireNotNull(name)) { coroutine.ensureActive() }
                 }
-                "csv", "tsv", "kleproj", "emk", "json", "yaml", "yml", "xml", "rtf", "svg", "pb", "protobuf" ->
+                "csv", "tsv", "kleproj", "emk", "json", "yaml", "yml", "xml", "rtf", "svg", "pb", "protobuf",
+                "mid", "midi", "kar", "rmi", "rmid" ->
                     decodeLyricFile(readLocalBytes(context, file, MAX_GENERIC_LYRIC_INPUT_BYTES) ?: return null, name)
                 "osz", "oszl", "yargsong", "kai" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_ARCHIVE_SIZE) {
                     decodeLyricsArchive(it, requireNotNull(name))

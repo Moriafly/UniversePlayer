@@ -40,16 +40,16 @@ private fun onlyDistinctLyric(values: List<String>): String? = values.map(String
 
 private class BadLyricCapture : RuntimeException()
 private fun validCapture(test: Boolean) { if (!test) throw BadLyricCapture() }
-private fun ByteArray.u8(at: Int) = this[at].toInt() and 255
+private fun ByteArray.captureByte(at: Int) = this[at].toInt() and 255
 private fun ByteArray.n16(at: Int, le: Boolean = false) =
-    if (le) (u8(at + 1) shl 8) or u8(at) else (u8(at) shl 8) or u8(at + 1)
+    if (le) (captureByte(at + 1) shl 8) or captureByte(at) else (captureByte(at) shl 8) or captureByte(at + 1)
 private fun ByteArray.n32(at: Int, le: Boolean = false): Long {
     val a = n16(at, le).toLong()
     val b = n16(at + 2, le).toLong()
     return if (le) (b shl 16) or a else (a shl 16) or b
 }
 private fun ByteArray.textAt(at: Int, end: Int, token: String): Boolean =
-    token.length <= end - at && token.indices.all { u8(at + it) == token[it].code }
+    token.length <= end - at && token.indices.all { captureByte(at + it) == token[it].code }
 
 private data class Flow(val source: String, val destination: String, val fromPort: Int, val toPort: Int)
 private data class TcpRun(val flow: Flow, val sequence: Long, val start: Int, val end: Int)
@@ -193,7 +193,7 @@ private fun ByteArray.readTcp(start: Int, end: Int, link: Int): TcpRun? {
             family = n16(at + 14)
             at += 16
         }
-        101, 228, 229 -> family = if (u8(at) ushr 4 == 4) 0x0800 else 0x86dd
+        101, 228, 229 -> family = if (captureByte(at) ushr 4 == 4) 0x0800 else 0x86dd
         else -> return null
     }
     val tcp: Int
@@ -202,8 +202,8 @@ private fun ByteArray.readTcp(start: Int, end: Int, link: Int): TcpRun? {
     val n: Int
     when (family) {
         0x0800 -> {
-            if (end - at < 20 || u8(at) ushr 4 != 4 || u8(at + 9) != 6 || n16(at + 6) and 0x3fff != 0) return null
-            val header = (u8(at) and 15) * 4
+            if (end - at < 20 || captureByte(at) ushr 4 != 4 || captureByte(at + 9) != 6 || n16(at + 6) and 0x3fff != 0) return null
+            val header = (captureByte(at) and 15) * 4
             val length = n16(at + 2)
             if (header < 20 || length < header + 20 || length > end - at) return null
             tcp = at + header
@@ -212,7 +212,7 @@ private fun ByteArray.readTcp(start: Int, end: Int, link: Int): TcpRun? {
             n = 4
         }
         0x86dd -> {
-            if (end - at < 60 || u8(at) ushr 4 != 6 || u8(at + 6) != 6) return null
+            if (end - at < 60 || captureByte(at) ushr 4 != 6 || captureByte(at + 6) != 6) return null
             val length = n16(at + 4)
             if (length !in 20..(end - at - 40)) return null
             tcp = at + 40
@@ -222,7 +222,7 @@ private fun ByteArray.readTcp(start: Int, end: Int, link: Int): TcpRun? {
         }
         else -> return null
     }
-    val header = (u8(tcp + 12) ushr 4) * 4
+    val header = (captureByte(tcp + 12) ushr 4) * 4
     if (header < 20 || tcp + header >= limit) return null
     // Use the endpoint bytes internally as key material, never expose addresses or ports.
     val from = String(this, source, n, Charsets.ISO_8859_1)
@@ -247,7 +247,7 @@ private fun reassemble(parts: List<Segment>): ByteArray {
 }
 
 private fun ByteArray.crlf(start: Int, max: Int): Int {
-    for (i in start until minOf(max, size - 1)) if (u8(i) == 13 && u8(i + 1) == 10) return i
+    for (i in start until minOf(max, size - 1)) if (captureByte(i) == 13 && captureByte(i + 1) == 10) return i
     return -1
 }
 
@@ -259,7 +259,7 @@ private fun readHttpBodies(bytes: ByteArray): List<String> {
         if (rowEnd < 0) return sources
         if (!bytes.textAt(at, rowEnd, "HTTP/1.1 ") && !bytes.textAt(at, rowEnd, "HTTP/1.0 ")) return sources
         if (rowEnd - at < 12) return sources
-        val success = bytes.u8(at + 9) == '2'.code
+        val success = bytes.captureByte(at + 9) == '2'.code
         var pos = rowEnd + 2
         val wanted = setOf("content-type", "transfer-encoding", "content-encoding", "content-length")
         val headers = mutableMapOf<String, String>()
@@ -321,7 +321,7 @@ private fun readChunks(bytes: ByteArray, offset: Int): Pair<ByteArray, Int>? {
         if (n > HTTP_BYTES - out.size() || n > bytes.size - at - 2) return null
         out.write(bytes, at, n.toInt())
         at += n.toInt()
-        if (bytes.u8(at) != 13 || bytes.u8(at + 1) != 10) return null
+        if (bytes.captureByte(at) != 13 || bytes.captureByte(at + 1) != 10) return null
         at += 2
     }
     return null
