@@ -70,6 +70,8 @@ enum class LyricsFormat(val extension: String, val mimeType: String) {
     MCC("mcc", "text/plain"),
     ZRCE("zrce", "application/octet-stream"),
     STL("stl", "text/plain"),
+    CHART("chart", "text/plain"),
+    ULTRASTAR("ultrastar", "text/plain"),
     ;
 
     val supportsLrcSynchronization: Boolean get() = this == TEXT || this == LRC
@@ -87,6 +89,7 @@ fun lyricsFormat(source: String): LyricsFormat {
     detectMarkupSubtitleLyrics(text)?.let { return it }
     detectWorkshopSubtitles(text)?.let { return it }
     detectBroadcastSubtitleLyrics(text)?.let { return it }
+    detectRhythmLyrics(text)?.let { return it }
     detectLegacySubtitleLyrics(text)?.let { return it }
     detectPlatformLyrics(text)?.let { return it }
     detectKaraokeLyrics(text)?.let { return it }
@@ -119,6 +122,7 @@ fun parseLyrics(source: String): List<LyricLine> {
     if (text.isBlank()) return emptyList()
     return when (val format = lyricsFormat(text)) {
         LyricsFormat.TEXT, LyricsFormat.LRC -> readLrc(text)
+        LyricsFormat.CHART, LyricsFormat.ULTRASTAR -> readRhythmLyrics(text, format)
         LyricsFormat.JSON3, LyricsFormat.SRV1, LyricsFormat.SRV2, LyricsFormat.SRV3, LyricsFormat.SBV -> readYouTubeSubtitleLyrics(text, format)
         LyricsFormat.AQT, LyricsFormat.DKS, LyricsFormat.JSS, LyricsFormat.MPL2, LyricsFormat.MPSUB,
         LyricsFormat.PJS, LyricsFormat.MICRODVD, LyricsFormat.SUBVIEWER, LyricsFormat.SBT, LyricsFormat.SST,

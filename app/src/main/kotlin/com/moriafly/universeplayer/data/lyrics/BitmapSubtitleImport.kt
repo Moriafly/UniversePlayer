@@ -9,6 +9,7 @@ import com.googlecode.tesseract.android.TessBaseAPI
 import com.moriafly.universeplayer.data.library.readLocalBytes
 import com.moriafly.universeplayer.lyrics.BitmapSubtitleCue
 import com.moriafly.universeplayer.lyrics.bitmapSubtitleCues
+import com.moriafly.universeplayer.lyrics.cdgSubtitleCues
 import com.moriafly.universeplayer.lyrics.vobSubCues
 import java.io.File
 import java.security.MessageDigest
@@ -75,6 +76,7 @@ internal suspend fun readBitmapSubtitleLyrics(
     val (root, languages) = loadSubtitleModels(context, modelDocuments)
     val cues = when (extension) {
         "sup" -> bitmapSubtitleCues(readLocalBytes(context, uri, MAX_BITMAP_SUBTITLE_BYTES) ?: return null)
+        "cdg" -> cdgSubtitleCues(readLocalBytes(context, uri, MAX_BITMAP_SUBTITLE_BYTES) ?: return null)
         "idx" -> {
             val paired = partner ?: return null
             val indexName = lyricsFileName(context, uri)?.substringBeforeLast('.') ?: return null

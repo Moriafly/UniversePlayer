@@ -1,5 +1,7 @@
 package com.moriafly.universeplayer.lyrics
 
+import java.io.File
+import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CharacterCodingException
@@ -9,11 +11,29 @@ private val legacyChineseLyrics = setOf("ksc", "trc", "qrc", "lrc", "lrcx")
 
 /** Convert a local lyric file into the source text used by the editor and player. */
 fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
+    val extension = fileName?.substringAfterLast('.', "")?.lowercase()
+    if (extension in setOf("osz", "oszl")) {
+        return parseOsuOrOpenLpArchive(bytes, ::decodeArchiveLyricsMember)?.takeIf(::validLyricSource)
+    }
+    if (extension == "kary") return decodeKaryLyrics(bytes)?.takeIf(::validLyricSource)
+    if (extension == "wrd") return decodeWrdLyrics(bytes)?.takeIf(::validLyricSource)
+    if (extension == "kok") {
+        if (bytes.size > MAX_LYRIC_BYTES) return null
+        val text = strictDecode(bytes, Charsets.UTF_8) ?: strictDecode(bytes, Charset.forName("windows-1252"))
+        return text?.removePrefix("\uFEFF")?.let(::decodeDelKokLyrics)?.takeIf(::validLyricSource)
+    }
+    if (extension == "kfn") {
+        karaokeImportSource(readKaraFunLyrics(bytes))?.takeIf(::validLyricSource)?.let { return it }
+        if (bytes.size > MAX_LYRIC_BYTES) return null
+        val text = strictDecode(bytes, Charsets.UTF_8)?.removePrefix("\uFEFF") ?: return null
+        return karaokeImportSource(readKaraFunSongIni(text))?.takeIf(::validLyricSource)
+    }
     if (bytes.isEmpty() || bytes.size > MAX_LYRIC_BYTES) return null
+    if (hasMidiKaraokeHeader(bytes)) return decodeMidiKaraoke(bytes)?.takeIf(::validLyricSource)
+    if (extension == "kar" || extension == "yargsong") return null
     if (hasBinaryKrcHeader(bytes)) return decodeBinaryKrc(bytes)?.takeIf(::validLyricSource)
     if (hasBinaryQrcHeader(bytes)) return decodeBinaryQrc(bytes)?.takeIf(::validLyricSource)
     if (hasEbuStlHeader(bytes)) return decodeEbuStl(bytes)?.takeIf(::validLyricSource)
-    val extension = fileName?.substringAfterLast('.', "")?.lowercase()
     if (extension == "zrce") {
         decodeBinaryZrce(bytes)?.takeIf(::validLyricSource)?.let { return it }
     }
@@ -31,6 +51,13 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
         if (it.trimStart().startsWith("# VobSub index file", ignoreCase = true)) return null
         // .js means JACOsub here, never a JavaScript program or JSONP wrapper.
         if (extension == "js" && lyricsFormat(it) != LyricsFormat.JSS) return null
+        if (extension == "chart" || extension == "ultrastar") {
+            val expected = if (extension == "chart") LyricsFormat.CHART else LyricsFormat.ULTRASTAR
+            return it.takeIf { detectRhythmLyrics(it) == expected && readRhythmLyrics(it, expected).isNotEmpty() }
+        }
+        if (extension == "kbp" || isKaraokeBuilderLyrics(it)) {
+            return karaokeImportSource(readKaraokeBuilderLyrics(it))?.takeIf(::validLyricSource)
+        }
         if (extension == "mpl" && lyricsFormat(it) != LyricsFormat.MPL2) {
             return readUntimedMpl(it)?.takeIf(::validLyricSource)
         }
@@ -66,7 +93,7 @@ private fun hasZlibHeader(bytes: ByteArray): Boolean {
 
 private fun isBitmapSubtitle(bytes: ByteArray, extension: String?): Boolean {
     // .idx stores VobSub offsets, not lyric text; paired .sub may be bitmap or text.
-    if (extension == "idx" || extension == "sup") return true
+    if (extension == "idx" || extension == "sup" || extension == "cdg") return true
     if (extension != "sub" || bytes.size < 4) return false
     return bytes[0] == 0.toByte() && bytes[1] == 0.toByte() &&
         bytes[2] == 1.toByte() && bytes[3] == 0xba.toByte()
@@ -87,3 +114,23 @@ private fun readUntimedMpl(source: String): String? {
     }
     return text.joinToString("\n").takeIf(String::isNotBlank)
 }
+
+/** The caller supplies a local, seekable file rather than materializing a beatmap in memory. */
+fun decodeLyricsArchive(file: File, fileName: String? = null): String? {
+    val parsed = if (fileName?.endsWith(".yargsong", true) == true) {
+        FileInputStream(file).use {
+            val members = readYargSongLyricMembers(it.channel)
+            sequenceOf("notes.chart", "notes.mid").firstNotNullOfOrNull { name ->
+                members[name]?.let { bytes -> decodeArchiveLyricsMember(name, bytes) }
+            }
+        }
+    } else {
+        parseOsuOrOpenLpArchive(file, ::decodeArchiveLyricsMember)
+    }
+    return parsed?.takeIf(::validLyricSource)
+}
+
+private fun decodeArchiveLyricsMember(name: String, bytes: ByteArray): String? =
+    decodeLyricFile(bytes, name)?.takeIf {
+        (name.equals("lyrics.txt", true) || lyricsFormat(it) != LyricsFormat.TEXT) && canSaveLyrics(it)
+    }

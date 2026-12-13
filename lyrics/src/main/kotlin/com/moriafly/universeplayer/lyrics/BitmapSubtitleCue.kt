@@ -12,3 +12,5 @@ data class BitmapSubtitleCue(
 fun bitmapSubtitleCues(bytes: ByteArray): List<BitmapSubtitleCue> = decodePgsSubtitles(bytes)
 
 fun vobSubCues(index: String, data: ByteArray): List<BitmapSubtitleCue> = decodeVobSubSubtitles(index, data)
+
+fun cdgSubtitleCues(bytes: ByteArray): List<BitmapSubtitleCue> = decodeCdgSubtitles(bytes)
