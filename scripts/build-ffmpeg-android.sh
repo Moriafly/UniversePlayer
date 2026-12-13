@@ -51,9 +51,10 @@ cd "$work_dir/objects"
   --enable-version3 --enable-avformat --enable-avcodec --enable-avutil --enable-swresample --enable-avfilter \
   --enable-filter=abuffer,abuffersink,atempo \
   --enable-protocol=fd \
-  --enable-demuxer=aac,ac3,eac3,aiff,ape,caf,dsf,flac,iff,matroska,mov,mp3,mpegts,ogg,tta,wav,wv \
+  --enable-demuxer=aac,ac3,eac3,aiff,ape,asf,caf,dsf,flac,iff,matroska,mov,mp3,mpegts,ogg,tta,wav,wv \
   --enable-parser=aac,ac3,flac,mpegaudio,opus,vorbis \
   --enable-decoder=aac,ac3,eac3,alac,ape,flac,mp3float,opus,vorbis,tta,wavpack \
+  --enable-decoder=wmav1,wmav2,wmapro,wmalossless,wmavoice \
   --enable-decoder=dsd_lsbf,dsd_lsbf_planar,dsd_msbf,dsd_msbf_planar,dst \
   --enable-decoder=pcm_alaw,pcm_mulaw,pcm_u8,pcm_s8,pcm_s16le,pcm_s16be,pcm_s16le_planar \
   --enable-decoder=pcm_s24le,pcm_s24be,pcm_s24le_planar,pcm_s32le,pcm_s32be,pcm_s32le_planar \

@@ -31,4 +31,9 @@
     <string name="recent_audio_unavailable">上次打开的文件已不可用</string>
     <string name="recent_audio_save_failed">无法保存最近播放文件</string>
     <string name="lyrics_ocr_model_required">位图字幕需要 OCR 模型。首次导入请同时选择字幕文件和 Tesseract tessdata_fast 4.1.0 的 .traineddata 文件。</string>
+    <string name="lyrics_audio_model_required">没有找到内嵌歌词。首次识别请一起选择音频和 Vosk 官方英文小模型 0.15 或中文小模型 0.22 的 ZIP。</string>
+    <string name="lyrics_audio_model_rejected">无法验证所选的识别模型。</string>
+    <string name="lyrics_audio_draft">已保存离线识别草稿，请在歌词编辑器里核对。</string>
+    <string name="lyrics_audio_draft_exists">已保留现有歌词草稿。请先在编辑器中保存或清空，再重新导入识别。</string>
+    <string name="lyrics_audio_draft_limited">已保存部分离线识别草稿，请在歌词编辑器里核对。</string>
 </resources>

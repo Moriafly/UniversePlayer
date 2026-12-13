@@ -18,9 +18,29 @@ internal fun lyricsFileName(context: Context, uri: Uri): String? = runCatching {
         ?.use { if (it.moveToFirst()) it.getString(0) else null }
 }.getOrNull() ?: uri.lastPathSegment
 
-internal suspend fun readImportedLyrics(context: Context, sources: List<Uri>): String? {
+internal data class ImportedLyrics(
+    val source: String,
+    val audioTranscription: Boolean = false,
+    val limited: Boolean = false,
+)
+
+internal suspend fun readImportedLyrics(
+    context: Context,
+    sources: List<Uri>,
+    beforeAudioTranscription: suspend () -> Unit = {},
+): ImportedLyrics? {
     if (sources.isEmpty() || sources.size > 4) return null
     val named = sources.associateWith { lyricsFileName(context, it) }
+    val audio = sources.filter { named.getValue(it)?.substringAfterLast('.', "")?.lowercase() in audioLyricExtensions }
+    if (audio.isNotEmpty()) {
+        val file = audio.singleOrNull() ?: return null
+        val models = sources.filter { it != file }
+        if (models.size > 1) return null
+        val model = models.singleOrNull()
+        val name = named.getValue(file)
+        return readAudioLyrics(context, file, requireNotNull(name), model, model?.let(named::get), beforeAudioTranscription)
+            ?.takeIf { lyricSourceFits(it.source) }
+    }
     val modelDocuments = sources.filter { named.getValue(it)?.endsWith(".traineddata", true) == true }
     val subtitles = sources.filterNot(modelDocuments::contains)
     val index = subtitles.singleOrNull { named.getValue(it)?.endsWith(".idx", true) == true }
@@ -65,7 +85,7 @@ internal suspend fun readImportedLyrics(context: Context, sources: List<Uri>): S
         }
         else -> null
     }
-    return decoded?.takeIf(::lyricSourceFits)
+    return decoded?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
 }
 
 private const val MAX_LYRIC_ARCHIVE_SIZE = 512L * 1024 * 1024

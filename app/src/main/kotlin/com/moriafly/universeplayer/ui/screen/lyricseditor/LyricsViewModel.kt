@@ -11,6 +11,10 @@ import com.moriafly.universeplayer.data.PlayerStorage
 import com.moriafly.universeplayer.data.library.MusicLibraryRepository
 import com.moriafly.universeplayer.data.library.Song
 import com.moriafly.universeplayer.data.lyrics.SubtitleOcrModelRequired
+import com.moriafly.universeplayer.data.lyrics.AudioLyricsDraftExists
+import com.moriafly.universeplayer.data.lyrics.AudioLyricsModelRequired
+import com.moriafly.universeplayer.data.lyrics.AudioLyricsModelRejected
+import com.moriafly.universeplayer.data.lyrics.ImportedLyrics
 import com.moriafly.universeplayer.data.lyrics.LyricsEditorFiles
 import com.moriafly.universeplayer.data.lyrics.LyricsExportRequest
 import com.moriafly.universeplayer.data.lyrics.lyricSourceFits
@@ -68,11 +72,23 @@ internal class LyricsViewModel(
     }
 
     fun attachLyrics(id: UUID, uris: List<Uri>) = edit {
-        val lyrics = withContext(Dispatchers.IO) { readImportedLyrics(application, uris) }.orEmpty()
-        require(lyrics.isNotBlank())
         val trackId = library.resolveTrackId(id)
-        settings.edit().putString("lyrics.$trackId", lyrics).apply()
-        lyricsChanged(trackId)
+        val imported = requireNotNull(withContext(Dispatchers.IO) {
+            readImportedLyrics(application, uris) { requireNoExistingDraft(trackId) }
+        })
+        if (imported.audioTranscription) {
+            requireNoExistingDraft(trackId)
+            storeImportedDraft(trackId, imported)
+        } else {
+            settings.edit().putString("lyrics.$trackId", imported.source).apply()
+            lyricsChanged(trackId)
+        }
+    }
+
+    private suspend fun requireNoExistingDraft(trackId: UUID) {
+        val editor = mutableLyricsEditor.value as? LyricsEditorState.Ready
+        val unsavedEditor = editor?.song?.id == trackId && editor.source != editor.savedSource
+        if (unsavedEditor || editorFiles.readDraft(trackId) != null) throw AudioLyricsDraftExists()
     }
 
     fun openLyricsEditor(song: Song) {
@@ -150,15 +166,22 @@ internal class LyricsViewModel(
     }
 
     fun importLyricsDraft(id: UUID, uris: List<Uri>) = edit {
-        val source = withContext(Dispatchers.IO) { readImportedLyrics(application, uris) }.orEmpty()
+        val imported = requireNotNull(withContext(Dispatchers.IO) { readImportedLyrics(application, uris) })
+        storeImportedDraft(library.resolveTrackId(id), imported)
+    }
+
+    private suspend fun storeImportedDraft(canonicalId: UUID, imported: ImportedLyrics) {
+        val source = imported.source
         require(source.isNotBlank() && '\u0000' !in source && lyricSourceFits(source))
-        val canonicalId = library.resolveTrackId(id)
         val editor = mutableLyricsEditor.value as? LyricsEditorState.Ready
         if (editor?.song?.id == canonicalId) {
             updateLyricsEditor(source)
             checkpointLyricsEditor()
         } else {
             editorFiles.writeDraft(canonicalId, source)
+        }
+        if (imported.audioTranscription) {
+            events.send(if (imported.limited) LyricsMessage.AUDIO_DRAFT_LIMITED else LyricsMessage.AUDIO_DRAFT)
         }
     }
 
@@ -253,6 +276,15 @@ internal class LyricsViewModel(
                 action()
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: AudioLyricsDraftExists) {
+                onFailure()
+                events.send(LyricsMessage.AUDIO_DRAFT_EXISTS)
+            } catch (_: AudioLyricsModelRequired) {
+                onFailure()
+                events.send(LyricsMessage.AUDIO_MODEL_REQUIRED)
+            } catch (_: AudioLyricsModelRejected) {
+                onFailure()
+                events.send(LyricsMessage.AUDIO_MODEL_REJECTED)
             } catch (_: SubtitleOcrModelRequired) {
                 onFailure()
                 events.send(LyricsMessage.OCR_MODEL_REQUIRED)
@@ -267,5 +299,10 @@ internal class LyricsViewModel(
 internal enum class LyricsMessage(@StringRes val text: Int) {
     EXPORTED(R.string.lyrics_exported),
     OCR_MODEL_REQUIRED(R.string.lyrics_ocr_model_required),
+    AUDIO_MODEL_REQUIRED(R.string.lyrics_audio_model_required),
+    AUDIO_MODEL_REJECTED(R.string.lyrics_audio_model_rejected),
+    AUDIO_DRAFT(R.string.lyrics_audio_draft),
+    AUDIO_DRAFT_EXISTS(R.string.lyrics_audio_draft_exists),
+    AUDIO_DRAFT_LIMITED(R.string.lyrics_audio_draft_limited),
     FAILED(R.string.operation_failed),
 }

@@ -62,3 +62,14 @@ private fun StringBuilder.appendXmlText(source: String, from: Int, to: Int) {
         }
     }
 }
+
+
+/** A machine-generated draft, kept separate from embedded or user-reviewed lyrics. */
+fun audioTranscriptionSource(lines: List<LyricLine>): String? =
+    karaokeImportSource(lines)?.let { generated ->
+        if (generated.startsWith("<tt ")) {
+            generated.replaceFirst("<body>", "<head><metadata><desc>Offline transcription draft</desc></metadata></head><body>")
+        } else {
+            "[by:Offline transcription draft]\n$generated"
+        }
+    }

@@ -69,6 +69,7 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.taglib)
     implementation(libs.tesseract)
+    implementation(libs.vosk)
     ksp(libs.room.compiler)
     implementation(project(":player"))
     implementation(project(":lyrics"))

@@ -35,4 +35,9 @@
     <string name="recent_audio_unavailable">The last file is unavailable</string>
     <string name="recent_audio_save_failed">Unable to save this file to recent playback</string>
     <string name="lyrics_ocr_model_required">Bitmap subtitles need an OCR model. Select the subtitle files together with a Tesseract tessdata_fast 4.1.0 .traineddata file.</string>
+    <string name="lyrics_audio_model_required">No embedded lyrics were found. Select the audio together with an official Vosk Small English (0.15) or Chinese (0.22) model ZIP.</string>
+    <string name="lyrics_audio_model_rejected">Could not verify the selected recognition model.</string>
+    <string name="lyrics_audio_draft">Offline transcription draft saved. Open the lyrics editor to review it.</string>
+    <string name="lyrics_audio_draft_exists">An existing lyric draft was kept. Save or clear it in the editor before starting another transcription.</string>
+    <string name="lyrics_audio_draft_limited">A partial offline transcription draft was saved. Open the lyrics editor to review it.</string>
 </resources>
