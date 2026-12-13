@@ -22,6 +22,7 @@ fun additionalLyricFileLimit(name: String): Long? = when (name.substringAfterLas
     "prproj" -> 16L * 1024 * 1024
     "aep" -> 32L * 1024 * 1024
     in executableExtensions, "kmz", "fits", "fit", "fts" -> 32L * 1024 * 1024
+    in legacyScoreLyricExtensions, "musx", "ove", "scw" -> 24L * 1024 * 1024
     in presentationBFiles, in modernPresentationFiles -> 32L * 1024 * 1024
     in objectExtensions, in presentationFiles -> 2L * 1024 * 1024
     in fontExtensions, in scientificExtensions, in projectExtensions, in notationExtensions -> 8L * 1024 * 1024
@@ -43,6 +44,9 @@ fun decodeAdditionalLyricDocument(file: File, name: String, checkActive: () -> U
                 if (bytes.size > limit) return null
                 checkActive()
                 when (extension) {
+                    in legacyScoreLyricExtensions -> decodeLegacyScoreLyrics(bytes, extension)
+                    "musx" -> decodeFinaleScoreLyrics(bytes)
+                    "ove", "scw" -> decodeOvertureScoreLyrics(bytes)
                     in presentationFiles -> decodeStagePresentationLyrics(bytes, extension)
                     in presentationBFiles -> decodeStagePresentationBLyrics(bytes, extension)
                     in modernPresentationFiles -> decodeProPresenter7LyricSource(bytes, extension)
