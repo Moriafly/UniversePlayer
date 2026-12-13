@@ -11,6 +11,7 @@ private val legacyChineseLyrics = setOf("ksc", "trc", "qrc", "lrc", "lrcx")
 fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     if (bytes.isEmpty() || bytes.size > MAX_LYRIC_BYTES) return null
     if (hasBinaryKrcHeader(bytes)) return decodeBinaryKrc(bytes)?.takeIf(::validLyricSource)
+    if (hasBinaryQrcHeader(bytes)) return decodeBinaryQrc(bytes)?.takeIf(::validLyricSource)
     val extension = fileName?.substringAfterLast('.', "")?.lowercase()
     if (extension == "hrc" && hasZlibHeader(bytes)) {
         return readHrcFile(bytes)?.takeIf(::validLyricSource)
