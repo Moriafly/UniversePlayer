@@ -17,8 +17,8 @@ class DocumentLyricsTest {
             <!-- private comment -->
             <script>hidden()</script>
         """.trimIndent()
-        assertEquals("[ti:夜幕]\nFirst line\nSecond & third\nFourth", decodeDocumentLyrics(source, "md"))
-        assertEquals("[ti:My song]\nI sing", decodeDocumentLyrics("My song\n=======\nI sing", "md"))
+        assertEquals("[ti:夜幕]\nFirst line\nSecond & third\nFourth", importTextDocument(source, "md"))
+        assertEquals("[ti:My song]\nI sing", importTextDocument("My song\n=======\nI sing", "md"))
     }
 
     @Test fun restructuredTextTitleAndDirectives() {
@@ -34,7 +34,7 @@ class DocumentLyricsTest {
 
             A `link <https://example.org/>`_ in a line
         """.trimIndent()
-        assertEquals("[ti:Lyrical]\nFirst line\nA link in a line", decodeDocumentLyrics(source, "rst"))
+        assertEquals("[ti:Lyrical]\nFirst line\nA link in a line", importTextDocument(source, "rst"))
     }
 
     @Test fun asciidocTitleLinksAttributesAndListing() {
@@ -50,7 +50,7 @@ class DocumentLyricsTest {
             echo hidden
             ----
         """.trimIndent()
-        assertEquals("[ti:Morning]\nFirst & second\nThird", decodeDocumentLyrics(source, "adoc"))
+        assertEquals("[ti:Morning]\nFirst & second\nThird", importTextDocument(source, "adoc"))
     }
 
     @Test fun latexTitleAndVerseButNoCommandExecution() {
@@ -71,17 +71,17 @@ class DocumentLyricsTest {
             \end{document}
             Outside the document
         """.trimIndent()
-        val lyrics = decodeDocumentLyrics(source, "tex")
+        val lyrics = importTextDocument(source, "tex")
         assertEquals(listOf("[ti:Rain & Sun]", "First line", "The last line"), lyrics?.lineSequence()?.filter { it.isNotBlank() }?.toList())
     }
 
     @Test fun rejectsInputWithoutLyricBodyAndBoundedInput() {
-        assertNull(decodeDocumentLyrics("# Title only", "md"))
-        assertNull(decodeDocumentLyrics("\\input{secret.tex}", "tex"))
-        assertNull(decodeDocumentLyrics("x".repeat(8200), "md"))
-        assertNull(decodeDocumentLyrics("a\u0000b", "adoc"))
+        assertNull(importTextDocument("# Title only", "md"))
+        assertNull(importTextDocument("\\input{secret.tex}", "tex"))
+        assertNull(importTextDocument("x".repeat(8200), "md"))
+        assertNull(importTextDocument("a\u0000b", "adoc"))
     }
 }
 
-private fun decodeDocumentLyrics(source: String, extension: String): String? =
+private fun importTextDocument(source: String, extension: String): String? =
     decodeLyricFile(source.encodeToByteArray(), "lyrics.$extension")
