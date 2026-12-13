@@ -54,6 +54,9 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
         if (it.trimStart().startsWith("# VobSub index file", ignoreCase = true)) return null
         // .js means JACOsub here, never a JavaScript program or JSONP wrapper.
         if (extension == "js" && lyricsFormat(it) != LyricsFormat.JSS) return null
+        if (extension != null && extension in sourceCodeLyricExtensions) {
+            return decodeSourceCodeLyrics(it, extension)?.takeIf(::validLyricSource)
+        }
         if (extension in setOf("md", "tex", "rst", "adoc")) {
             return decodeDocumentLyrics(it, requireNotNull(extension))?.takeIf(::validLyricSource)
         }
