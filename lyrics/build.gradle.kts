@@ -20,4 +20,8 @@ android {
     }
 }
 
+dependencies {
+    implementation(libs.snakeyaml)
+}
+
 kotlin.compilerOptions.jvmTarget = JvmTarget.JVM_21

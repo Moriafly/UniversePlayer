@@ -19,6 +19,22 @@ enum class LyricsFormat(val extension: String, val mimeType: String) {
     WEBVTT("vtt", "text/vtt"),
     ASS("ass", "text/x-ssa"),
     SSA("ssa", "text/x-ssa"),
+    ALRC("alrc", "application/octet-stream"),
+    LRCV2("lrcv2", "application/octet-stream"),
+    LRCX("lrcx", "application/octet-stream"),
+    KRC("krc", "application/octet-stream"),
+    YRC("yrc", "application/octet-stream"),
+    QRC("qrc", "application/octet-stream"),
+    MRC("mrc", "application/octet-stream"),
+    HRC("hrc", "application/octet-stream"),
+    KSC("ksc", "application/octet-stream"),
+    TRC("trc", "application/octet-stream"),
+    WSY("wsy", "application/xml"),
+    LYRICSFILE("lyricsfile.yaml", "application/yaml"),
+    LDDC("lddc", "application/json"),
+    LYL("lyl", "application/octet-stream"),
+    LYS("lys", "application/octet-stream"),
+    LQE("lqe", "application/octet-stream"),
     ;
 
     val supportsLrcSynchronization: Boolean get() = this == TEXT || this == LRC
@@ -28,6 +44,10 @@ fun lyricsFormat(source: String): LyricsFormat {
     val text = source.removePrefix("\uFEFF")
     if (ttmlRoot.containsMatchIn(text)) return LyricsFormat.TTML
     detectSubtitleFormat(text)?.let { return it }
+    detectStructuredLyrics(text)?.let { return it }
+    detectExtendedLrc(text)?.let { return it }
+    detectPlatformLyrics(text)?.let { return it }
+    detectKaraokeLyrics(text)?.let { return it }
     if (looksLikeSpl(text)) return LyricsFormat.SPL
     return if (text.lineSequence().any { line -> lrcLineTimings(line).any { lrcTime(it.groupValues[1]) != null } }) {
         LyricsFormat.LRC
@@ -49,25 +69,23 @@ internal fun lrcLineTimings(line: String): List<MatchResult> = buildList {
 internal fun lrcOffset(source: String): Long =
     offsetTag.find(source)?.groupValues?.get(1)?.toLongOrNull()?.coerceIn(-86_400_000, 86_400_000) ?: 0
 
-fun canSaveLyrics(source: String): Boolean {
-    if (source.isBlank() || '\u0000' in source) return false
-    return if (lyricsFormat(source) == LyricsFormat.TTML) {
-        runCatching { readTtml(source.removePrefix("\uFEFF")).isNotEmpty() }.getOrDefault(false)
-    } else {
-        parseLyrics(source).any { it.text.isNotBlank() }
-    }
-}
+fun canSaveLyrics(source: String): Boolean =
+    source.isNotBlank() && '\u0000' !in source && parseLyrics(source).any { it.text.isNotBlank() }
 
 fun parseLyrics(source: String): List<LyricLine> {
     val text = source.removePrefix("\uFEFF")
     if (text.isBlank()) return emptyList()
-    if (text.trimStart().startsWith("<")) {
-        val ttml = runCatching { readTtml(text) }.getOrDefault(emptyList())
-        if (ttml.isNotEmpty()) return ttml.sortedBy(LyricLine::timeMillis)
+    return when (val format = lyricsFormat(text)) {
+        LyricsFormat.TEXT, LyricsFormat.LRC -> readLrc(text)
+        LyricsFormat.TTML -> runCatching { readTtml(text) }.getOrDefault(emptyList()).sortedBy(LyricLine::timeMillis)
+        LyricsFormat.SPL -> readSpl(text)
+        LyricsFormat.ASS, LyricsFormat.SSA, LyricsFormat.SRT, LyricsFormat.WEBVTT -> readSubtitles(text, format)
+        LyricsFormat.ALRC, LyricsFormat.LRCV2, LyricsFormat.LRCX -> readExtendedLrc(text, format)
+        LyricsFormat.KRC, LyricsFormat.YRC, LyricsFormat.QRC, LyricsFormat.MRC -> readPlatformLyrics(text, format)
+        LyricsFormat.HRC, LyricsFormat.KSC, LyricsFormat.TRC, LyricsFormat.WSY -> readKaraokeLyrics(text, format)
+        LyricsFormat.LYRICSFILE, LyricsFormat.LDDC, LyricsFormat.LYL, LyricsFormat.LYS, LyricsFormat.LQE ->
+            readStructuredLyrics(text, format)
     }
-    detectSubtitleFormat(text)?.let { return readSubtitles(text, it) }
-    if (looksLikeSpl(text)) return readSpl(text)
-    return readLrc(text)
 }
 
 private fun readLrc(source: String): List<LyricLine> {

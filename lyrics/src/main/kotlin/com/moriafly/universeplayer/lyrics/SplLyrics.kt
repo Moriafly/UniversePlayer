@@ -1,14 +1,14 @@
 package com.moriafly.universeplayer.lyrics
 
-private val splStamp = Regex("""\[(\d{1,3}:\d{1,2}\.\d{1,6})]""")
-private val splInline = Regex("""\[([0-9]{1,3}:[0-9]{1,2}\.[0-9]{1,6})]|<([0-9]{1,3}:[0-9]{1,2}\.[0-9]{1,6})>""")
+private val splStamp = Regex("""\[(\d{1,3}:\d{1,2}(?:\.\d{1,6})?)]""")
+private val splInline = Regex("""\[([0-9]{1,3}:[0-9]{1,2}(?:\.[0-9]{1,6})?)]|<([0-9]{1,3}:[0-9]{1,2}(?:\.[0-9]{1,6})?)>""")
 private val awlrcEntry = Regex("""[a-zA-Z0-9_-]+:[a-zA-Z0-9+/]+={0,2}""")
 private val awlrcKeys = setOf("lrc", "awlrc", "tlrc", "rlrc")
 
 private fun splTime(value: String): Long? {
     val minutes = value.substringBefore(':').toLongOrNull() ?: return null
     val seconds = value.substringAfter(':').substringBefore('.').toIntOrNull()?.takeIf { it < 60 } ?: return null
-    val millis = value.substringAfter('.').take(3).padEnd(3, '0').toIntOrNull() ?: return null
+    val millis = value.substringAfter('.', "").take(3).padEnd(3, '0').toIntOrNull() ?: return null
     return minutes * 60_000 + seconds * 1000 + millis
 }
 
@@ -35,7 +35,7 @@ internal fun looksLikeSpl(source: String): Boolean {
         val body = line.substring(last.range.last + 1).trim()
         if (start != null && body.isEmpty() && stamps.size == 1 && preceding?.let { start > it } == true) return true
         if (start != null && splStamp.containsMatchIn(body)) return true
-        if (start != null && stamps.any { it.groupValues[1].substringAfter('.').length > 3 }) return true
+        if (start != null && stamps.any { it.groupValues[1].substringAfter('.', "").length > 3 }) return true
         preceding = start
     }
     return false
