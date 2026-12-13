@@ -14,12 +14,26 @@ enum class LyricsFormat(val extension: String, val mimeType: String) {
     TEXT("txt", "text/plain"),
     LRC("lrc", "application/octet-stream"),
     TTML("ttml", "application/ttml+xml"),
+    SPL("spl", "application/octet-stream"),
+    SRT("srt", "application/x-subrip"),
+    WEBVTT("vtt", "text/vtt"),
+    ASS("ass", "text/x-ssa"),
+    SSA("ssa", "text/x-ssa"),
+    ;
+
+    val supportsLrcSynchronization: Boolean get() = this == TEXT || this == LRC
 }
 
-fun lyricsFormat(source: String): LyricsFormat = when {
-    ttmlRoot.containsMatchIn(source) -> LyricsFormat.TTML
-    source.lineSequence().any { line -> lrcLineTimings(line).any { lrcTime(it.groupValues[1]) != null } } -> LyricsFormat.LRC
-    else -> LyricsFormat.TEXT
+fun lyricsFormat(source: String): LyricsFormat {
+    val text = source.removePrefix("\uFEFF")
+    if (ttmlRoot.containsMatchIn(text)) return LyricsFormat.TTML
+    detectSubtitleFormat(text)?.let { return it }
+    if (looksLikeSpl(text)) return LyricsFormat.SPL
+    return if (text.lineSequence().any { line -> lrcLineTimings(line).any { lrcTime(it.groupValues[1]) != null } }) {
+        LyricsFormat.LRC
+    } else {
+        LyricsFormat.TEXT
+    }
 }
 
 internal fun lrcLineTimings(line: String): List<MatchResult> = buildList {
@@ -38,19 +52,25 @@ internal fun lrcOffset(source: String): Long =
 fun canSaveLyrics(source: String): Boolean {
     if (source.isBlank() || '\u0000' in source) return false
     return if (lyricsFormat(source) == LyricsFormat.TTML) {
-        runCatching { readTtml(source).isNotEmpty() }.getOrDefault(false)
+        runCatching { readTtml(source.removePrefix("\uFEFF")).isNotEmpty() }.getOrDefault(false)
     } else {
         parseLyrics(source).any { it.text.isNotBlank() }
     }
 }
 
 fun parseLyrics(source: String): List<LyricLine> {
-    if (source.isBlank()) return emptyList()
-    if (source.trimStart().startsWith("<")) {
-        val ttml = runCatching { readTtml(source) }.getOrDefault(emptyList())
+    val text = source.removePrefix("\uFEFF")
+    if (text.isBlank()) return emptyList()
+    if (text.trimStart().startsWith("<")) {
+        val ttml = runCatching { readTtml(text) }.getOrDefault(emptyList())
         if (ttml.isNotEmpty()) return ttml.sortedBy(LyricLine::timeMillis)
     }
+    detectSubtitleFormat(text)?.let { return readSubtitles(text, it) }
+    if (looksLikeSpl(text)) return readSpl(text)
+    return readLrc(text)
+}
 
+private fun readLrc(source: String): List<LyricLine> {
     val offset = lrcOffset(source)
     val timed = mutableListOf<LyricLine>()
     val untimed = mutableListOf<LyricLine>()

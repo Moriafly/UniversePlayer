@@ -135,16 +135,19 @@ internal fun LyricsEditorScreen(
                         )
                     }
                     editor.error?.let { PlayerText(stringResource(it), color = GlasmioTheme.colors.destructive) }
-                    GlasmioSegmentedControl(
-                        items = listOf(
-                            LyricsEditorPage.SOURCE to stringResource(R.string.lyrics_source),
-                            LyricsEditorPage.SYNC to stringResource(R.string.synchronize_lyrics),
-                        ),
-                        selected = page,
-                        onSelected = { page = it },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    when (page) {
+                    val hasSyncPage = format.supportsLrcSynchronization || format == LyricsFormat.TTML
+                    if (hasSyncPage) {
+                        GlasmioSegmentedControl(
+                            items = listOf(
+                                LyricsEditorPage.SOURCE to stringResource(R.string.lyrics_source),
+                                LyricsEditorPage.SYNC to stringResource(R.string.synchronize_lyrics),
+                            ),
+                            selected = page,
+                            onSelected = { page = it },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    when (if (hasSyncPage) page else LyricsEditorPage.SOURCE) {
                         LyricsEditorPage.SOURCE -> LyricsSourceField(editor, format, viewModel::updateLyricsEditor)
                         LyricsEditorPage.SYNC -> if (format == LyricsFormat.TTML) {
                             GlasmioButton({ confirmation = LyricsEditorConfirmation.CONVERT }, Modifier.fillMaxWidth()) {
@@ -189,11 +192,13 @@ internal fun LyricsEditorScreen(
 
 @Composable
 private fun LyricsSourceField(editor: LyricsEditorState.Ready, format: LyricsFormat, onChange: (String) -> Unit) {
-    val label = stringResource(when (format) {
-        LyricsFormat.TEXT -> R.string.lyrics_text
-        LyricsFormat.LRC -> R.string.lyrics_lrc_source
-        LyricsFormat.TTML -> R.string.lyrics_ttml_source
-    })
+    val label = when (format) {
+        LyricsFormat.TEXT -> stringResource(R.string.lyrics_text)
+        LyricsFormat.LRC -> stringResource(R.string.lyrics_lrc_source)
+        LyricsFormat.TTML -> stringResource(R.string.lyrics_ttml_source)
+        LyricsFormat.WEBVTT -> "WebVTT"
+        else -> format.extension.uppercase()
+    }
     var input by remember(editor.song.id) { mutableStateOf(TextFieldValue(editor.source)) }
     val field = if (input.text == editor.source) input else TextFieldValue(
         editor.source,
