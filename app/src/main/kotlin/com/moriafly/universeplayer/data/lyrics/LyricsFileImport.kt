@@ -165,6 +165,9 @@ internal suspend fun readImportedLyrics(
                 return packaged?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
             }
             when (extension) {
+                "ewsx" -> withTemporaryLyricDocument(context, file, ".ewsx", 128L * 1024 * 1024) {
+                    readEasyWorshipScheduleLyrics(it, context.cacheDir)
+                }
                 in lyricWebBookExtensions -> withTemporaryLyricDocument(context, file, ".webbook", MAX_LYRIC_DOC_SIZE) {
                     decodeWebBookLyrics(it, requireNotNull(extension))
                 }

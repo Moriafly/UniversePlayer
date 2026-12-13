@@ -205,7 +205,7 @@ private fun decodeLilyPondLyrics(source: String): String? {
     val streams = mutableListOf<NotationWords>()
     var cursor = 0
     val lyricsCommands = setOf("lyricmode", "addlyrics", "lyricsto", "lyrics")
-    val settingCommands = setOf("set", "unset", "override", "revert", "once", "markup", "markuplist", "include", "repeat", "skip")
+    val settingCommands = setOf("set", "unset", "override", "revert", "once", "markup", "markuplist", "include", "repeat", "skip", "tweak", "tweakTemp")
     while (cursor < tokens.size) {
         val token = tokens[cursor++]
         if (token.type != LilyClass.COMMAND || token.text !in lyricsCommands) {
@@ -226,6 +226,10 @@ private fun decodeLilyPondLyrics(source: String): String? {
                             cursor++
                             if (cursor < stop && tokens[cursor].type != LilyClass.OPEN) cursor++
                         }
+                    }
+                    "tweak", "tweakTemp" -> {
+                        if (cursor < stop && tokens[cursor].type == LilyClass.WORD) cursor++
+                        if (cursor < stop && tokens[cursor].type in setOf(LilyClass.CONTROL, LilyClass.QUOTED, LilyClass.WORD, LilyClass.COMMAND)) cursor++
                     }
                     "unset", "revert", "skip", "include" -> if (cursor < stop && tokens[cursor].type in setOf(LilyClass.WORD, LilyClass.QUOTED)) cursor++
                     "markup", "markuplist", "repeat" -> {

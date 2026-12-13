@@ -75,7 +75,7 @@ class NotationScoreLyricsTest {
         val lily = """
             \include "never.ly"
             % \lyricmode { ignored }
-            motif = \lyricmode { Hel -- lo "bright world" __ \set stanza = "1." #(+ 1 2) Friend }
+            motif = \lyricmode { Hel -- lo "bright world" __ \tweak color #red \set stanza = "1." #(+ 1 2) Friend }
         """.trimIndent()
         assertEquals("Hello bright world Friend", score("ily", lily))
         val hum = "!!!OTL:title\n**kern\t**silbe\n4c\tHel-\n4d\t-lo\n4e\tfriend\n*-\t*-\n"

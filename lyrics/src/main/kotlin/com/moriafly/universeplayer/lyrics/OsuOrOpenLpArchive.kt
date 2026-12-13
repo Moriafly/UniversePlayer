@@ -129,7 +129,7 @@ private val openLpTag = Regex("""\{/?(?:br|b|s|i|u|sup|sub|p|st|r|g|bl|y|bk|w|o|
 private val openLpBreak = Regex("""\{br\}|<br\s*/?>""", RegexOption.IGNORE_CASE)
 private val openLpChord = Regex("""\[(?:[A-G](?:#|b)?(?:(?:maj|min|dim|aug|sus|add|m)?\d{0,2})?(?:/[A-G](?:#|b)?)?|N\.C\.)\]""")
 
-private fun decodeOpenLpSongs(bytes: ByteArray): String? = runCatching {
+internal fun decodeOpenLpSongs(bytes: ByteArray): String? = runCatching {
     val json = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
     // Android's JSON reader is recursive; reject excessively nested content before parsing.
     if (!hasBoundedJsonNesting(json)) return@runCatching null
