@@ -21,7 +21,7 @@ private val captureExtensions = setOf("har", "pcap", "pcapng")
 /** Bounds for the originally uploaded document. Inner parsers impose separate work and text limits. */
 fun additionalLyricFileLimit(name: String): Long? = when (name.substringAfterLast('.', "").lowercase()) {
     "har", in emailExtensions -> 64L * 1024 * 1024
-    "pcap", "pcapng", "svip", "pk2", in singingSynthBFiles -> 16L * 1024 * 1024
+    "pcap", "pcapng", "svip", "pk2", "pkd", in singingSynthBFiles -> 16L * 1024 * 1024
     "prproj" -> 16L * 1024 * 1024
     "aep" -> 32L * 1024 * 1024
     in executableExtensions, "kmz", "fits", "fit", "fts" -> 32L * 1024 * 1024
@@ -59,7 +59,7 @@ fun decodeAdditionalLyricDocument(file: File, name: String, checkActive: () -> U
                     "musx" -> decodeFinaleScoreLyrics(bytes)
                     "cap" -> decodeCapellaBinaryScoreLyrics(bytes)
                     "nwc", "nwz" -> decodeNoteWorthyBinaryScoreLyrics(bytes)
-                    "pk2" -> decodePowerKaraokeLyrics(bytes, extension)
+                    "pk2", "pkd" -> decodePowerKaraokeLyrics(bytes, extension)
                     "ove", "scw" -> decodeOvertureScoreLyrics(bytes)
                     in presentationFiles -> decodeStagePresentationLyrics(bytes, extension)
                     in presentationBFiles -> decodeStagePresentationBLyrics(bytes, extension)
