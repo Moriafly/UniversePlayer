@@ -230,3 +230,78 @@ abstract class BuildRustAndroid : DefaultTask() {
         }
     }
 }
+
+// Optional DWG sibling: insert after androidTargets/minimumSdk/sdkNdkPath/ffmpegBash are defined.
+// JVM-only DXF and normal playback do not use the LibreDWG binary.
+if (providers.gradleProperty("enableDwgLyrics").map(String::toBooleanStrict).getOrElse(false)) {
+    val version = "0.13.4"
+    val hash = "7e153ea4dac4cbf3dc9c50b9ef7a5604e09cdd4c5520bcf8017877bbe1422cd5"
+    val archive = layout.buildDirectory.file("downloads/libredwg-$version.tar.xz")
+    val download = tasks.register("downloadLibreDwgLyrics") {
+        inputs.property("sha256", hash)
+        outputs.file(archive)
+        doLast {
+            val file = archive.get().asFile
+            fun sha(source: File) = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(source.readBytes())
+            )
+            if (!file.isFile || sha(file) != hash) {
+                val connection = java.net.URI.create("https://ftp.gnu.org/gnu/libredwg/${file.name}").toURL().openConnection()
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 60_000
+                val staged = temporaryDir.resolve(file.name)
+                connection.getInputStream().use { input ->
+                    staged.outputStream().use { output -> input.copyTo(output) }
+                }
+                check(sha(staged) == hash) { "GNU LibreDWG $version SHA-256 mismatch" }
+                staged.copyTo(file, overwrite = true)
+            }
+        }
+    }
+    val buildDwg = tasks.register<BuildDwgLyricsAndroid>("buildDwgLyricsAndroid") {
+        dependsOn(download)
+        libraryArchive.set(archive)
+        builder.set(rootProject.layout.projectDirectory.file("scripts/build-libredwg-android.sh"))
+        bridgeSources.set(layout.projectDirectory.dir("src/main/cpp/dwg"))
+        ndkHome.set(sdkNdkPath)
+        androidLevel.set(minimumSdk)
+        architectures.set(androidTargets.keys.joinToString(","))
+        shellPath.set(ffmpegBash)
+        workRoot.set(layout.buildDirectory.dir("dwg/work/$version"))
+        sharedLibs.set(layout.buildDirectory.dir("generated/dwgJniLibs"))
+    }
+    androidComponents.onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(buildDwg, BuildDwgLyricsAndroid::sharedLibs)
+    }
+}
+
+abstract class BuildDwgLyricsAndroid : DefaultTask() {
+    @get:Inject abstract val executor: org.gradle.process.ExecOperations
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val libraryArchive: org.gradle.api.file.RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val builder: org.gradle.api.file.RegularFileProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val bridgeSources: org.gradle.api.file.DirectoryProperty
+    @get:Input abstract val ndkHome: org.gradle.api.provider.Property<String>
+    @get:Input abstract val androidLevel: org.gradle.api.provider.Property<Int>
+    @get:Input abstract val architectures: org.gradle.api.provider.Property<String>
+    @get:Input abstract val shellPath: org.gradle.api.provider.Property<String>
+    @get:LocalState abstract val workRoot: org.gradle.api.file.DirectoryProperty
+    @get:OutputDirectory abstract val sharedLibs: org.gradle.api.file.DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        for (abi in architectures.get().split(',')) {
+            val work = workRoot.dir(abi).get().asFile
+            check(!work.exists() || work.deleteRecursively()) { "Unable to reset DWG build at $work" }
+            executor.exec {
+                commandLine(
+                    shellPath.get(), builder.get().asFile.absolutePath, abi, androidLevel.get().toString(),
+                    ndkHome.get(), libraryArchive.get().asFile.absolutePath, work.absolutePath,
+                    sharedLibs.dir(abi).get().asFile.absolutePath, bridgeSources.get().asFile.absolutePath,
+                )
+            }
+        }
+    }
+}

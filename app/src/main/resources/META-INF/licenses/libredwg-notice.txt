@@ -1,0 +1,6 @@
+Optional DWG lyrics importer (-PenableDwgLyrics=true) incorporates GNU LibreDWG
+0.13.4 under GNU GPL version 3. See libredwg-GPL-3.0.txt and notices in the source.
+Upstream source: https://ftp.gnu.org/gnu/libredwg/libredwg-0.13.4.tar.xz
+SHA-256: 7e153ea4dac4cbf3dc9c50b9ef7a5604e09cdd4c5520bcf8017877bbe1422cd5
+Corresponding application bridge and changes to LibreDWG resource limits:
+player/src/main/cpp/dwg/ and scripts/build-libredwg-android.sh in this source tree.

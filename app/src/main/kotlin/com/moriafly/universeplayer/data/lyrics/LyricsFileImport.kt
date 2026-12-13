@@ -5,13 +5,19 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.moriafly.universeplayer.data.library.readLocalBytes
+import com.moriafly.universeplayer.lyrics.decodeBlendLyrics
+import com.moriafly.universeplayer.lyrics.decodeDesignPackageLyrics
 import com.moriafly.universeplayer.lyrics.decodeDiskImageLyrics
+import com.moriafly.universeplayer.lyrics.decodeDwgLyricRecords
 import com.moriafly.universeplayer.lyrics.decodeLyricFile
 import com.moriafly.universeplayer.lyrics.isLyricDiskImage
 import com.moriafly.universeplayer.lyrics.decodeLyricsArchive
 import com.moriafly.universeplayer.lyrics.decodeOfficeLyrics
 import com.moriafly.universeplayer.lyrics.decodeTabularLyrics
 import com.moriafly.universeplayer.lyrics.MAX_TABULAR_LYRIC_BYTES
+import com.moriafly.universeplayer.lyrics.MAX_MODEL_LYRIC_BYTES
+import com.moriafly.universeplayer.lyrics.MAX_RASTER_LYRIC_DESIGN_BYTES
+import com.moriafly.universeplayer.playback.readDwgLyricRecords
 import com.moriafly.universeplayer.playback.readWimLyricCandidate
 import java.io.File
 import java.io.IOException
@@ -82,6 +88,20 @@ internal suspend fun readImportedLyrics(
                     withTemporaryLyricDocument(context, file, ".data", MAX_TABULAR_LYRIC_BYTES) {
                         decodeTabularLyrics(it, requireNotNull(name))
                     }
+                "psd", "xcf" -> decodeLyricFile(
+                    readLocalBytes(context, file, MAX_RASTER_LYRIC_DESIGN_BYTES) ?: return null, name,
+                )
+                "obj", "gltf", "dxf" -> decodeLyricFile(
+                    readLocalBytes(context, file, MAX_MODEL_LYRIC_BYTES) ?: return null, name,
+                )
+                "fig", "sketch" -> withTemporaryLyricDocument(context, file, ".design", MAX_LYRIC_DOC_SIZE) {
+                    decodeDesignPackageLyrics(it, requireNotNull(name).substringAfterLast('.').lowercase())
+                }
+                "blend" -> withTemporaryLyricDocument(context, file, ".blend", MAX_LYRIC_DOC_SIZE, ::decodeBlendLyrics)
+                "dwg" -> withTemporaryLyricDocument(context, file, ".dwg", 8L * 1024 * 1024) {
+                    readDwgLyricRecords(it)?.let(::decodeDwgLyricRecords)
+                }
+                "ai" -> readIllustratorLyrics(context, file, requireNotNull(name))
                 "doc" -> decodeLyricFile(
                     readLocalBytes(context, file, MAX_LYRIC_WORD_SIZE) ?: return null, name,
                 )
@@ -165,3 +185,15 @@ private suspend fun readImageLyrics(context: Context, uri: Uri, name: String): S
         }
     }
 }
+
+private suspend fun readIllustratorLyrics(context: Context, uri: Uri, name: String): String? =
+    withTemporaryLyricDocument(context, uri, ".ai", MAX_PDF_LYRIC_BYTES.toLong()) { file ->
+        val header = file.inputStream().buffered().use { it.readNBytes(1024).decodeToString() }
+        if ("%PDF-" in header && !header.startsWith("%!PS")) {
+            readPdfLyrics(file, allowOcr = false) { "" }
+        } else if (file.length() in 1L..MAX_MODEL_LYRIC_BYTES.toLong()) {
+            decodeLyricFile(file.readBytes(), name)
+        } else {
+            null
+        }
+    }

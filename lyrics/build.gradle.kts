@@ -23,6 +23,7 @@ android {
 
 dependencies {
     implementation(libs.snakeyaml)
+    implementation("com.github.luben:zstd-jni:1.6.0-2@aar")
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
 }

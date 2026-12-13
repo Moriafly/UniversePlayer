@@ -27,8 +27,13 @@ private const val MAX_PDF_TOTAL_PIXELS = 36_000_000L
  * do not retain or recycle it. It is not invoked for pages with a usable text layer or blank pages.
  * The supplied file remains caller-owned. Open/render/limit errors propagate to the importer UI.
  */
-internal suspend fun readPdfLyrics(file: File, recognize: (Bitmap) -> String): String? =
+internal suspend fun readPdfLyrics(
+    file: File,
+    allowOcr: Boolean = true,
+    recognize: (Bitmap) -> String,
+): String? =
     withContext(Dispatchers.IO) {
+        if (!allowOcr && Build.VERSION.SDK_INT < 35) return@withContext null
         if (!file.isFile || file.length() !in 5L..MAX_PDF_LYRIC_BYTES.toLong()) return@withContext null
         val header = file.inputStream().use { input ->
             val bytes = ByteArray(MAX_PDF_HEADER_BYTES)
@@ -60,6 +65,8 @@ internal suspend fun readPdfLyrics(file: File, recognize: (Bitmap) -> String): S
                     val embedded = if (Build.VERSION.SDK_INT >= 35) pdfText(page) else null
                     val text = if (embedded != null) {
                         embedded
+                    } else if (!allowOcr) {
+                        ""
                     } else {
                         val (width, height) = pdfPageBitmapSize(page.width, page.height)
                             ?: throw IllegalArgumentException("Invalid PDF page size")

@@ -7,11 +7,25 @@ import java.nio.charset.Charset
 import java.nio.charset.CharacterCodingException
 
 private const val MAX_LYRIC_BYTES = 1_048_576
+const val MAX_RASTER_LYRIC_DESIGN_BYTES = 48 * 1024 * 1024
+const val MAX_MODEL_LYRIC_BYTES = 16 * 1024 * 1024
 private val legacyChineseLyrics = setOf("ksc", "trc", "qrc", "lrc", "lrcx")
 
 /** Convert a local lyric file into the source text used by the editor and player. */
 fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     val extension = fileName?.substringAfterLast('.', "")?.lowercase()
+    when (extension) {
+        "psd", "xcf" -> return bytes.takeIf { it.size in 1..MAX_RASTER_LYRIC_DESIGN_BYTES }
+            ?.let { decodeRasterDesignLyrics(it, extension) }?.takeIf(::validLyricSource)
+        "ai" -> return bytes.takeIf { it.size in 1..MAX_MODEL_LYRIC_BYTES }
+            ?.let(::decodeLegacyIllustratorLyrics)?.takeIf(::validLyricSource)
+        "dxf" -> return bytes.takeIf { it.size in 1..MAX_MODEL_LYRIC_BYTES }
+            ?.let(::decodeDxfLyrics)?.takeIf(::validLyricSource)
+        "obj", "gltf" -> return bytes.takeIf { it.size in 1..MAX_MODEL_LYRIC_BYTES }
+            ?.let { strictDecode(it, Charsets.UTF_8) }
+            ?.removePrefix("\uFEFF")?.takeIf { '\u0000' !in it }
+            ?.let { decodeModelMetadataLyrics(it, extension) }?.takeIf(::validLyricSource)
+    }
     if (extension in setOf("osz", "oszl")) {
         return parseOsuOrOpenLpArchive(bytes, ::decodeArchiveLyricsMember)?.takeIf(::validLyricSource)
     }

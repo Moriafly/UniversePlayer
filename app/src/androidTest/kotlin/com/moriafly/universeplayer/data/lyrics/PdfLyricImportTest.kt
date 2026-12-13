@@ -31,6 +31,12 @@ class PdfLyricImportTest {
         }
     }
 
+    @Test fun illustratorTextOnlyModeDoesNotRasterize() = runBlocking {
+        scanFixture().useTemp { file ->
+            assertNull(readPdfLyrics(file, allowOcr = false) { error("AI import must not OCR artwork") })
+        }
+    }
+
     @Test fun blankPagesSkipOcrAndScanPagesRecycleBorrowedBitmaps() = runBlocking {
         var borrowed: Bitmap? = null
         scanFixture(includeBlank = true).useTemp { file ->
