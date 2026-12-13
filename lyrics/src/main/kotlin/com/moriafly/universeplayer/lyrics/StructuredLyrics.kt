@@ -44,8 +44,9 @@ private fun newLyricsfileYaml(): Yaml {
     // The core-schema words "on", "off", "yes", "no", and ISO dates are
     // ordinary text in Lyricsfile; SnakeYAML defaults to YAML 1.1 inference.
     val resolver = object : Resolver() {
-        override fun resolve(kind: NodeId, value: String, implicit: Boolean): Tag {
+        override fun resolve(kind: NodeId, value: String?, implicit: Boolean): Tag {
             val tag = super.resolve(kind, value, implicit)
+            if (value == null) return tag
             if (kind == NodeId.scalar && implicit && isYamlInteger(value)) return Tag.INT
             return if (tag == Tag.TIMESTAMP || tag == Tag.INT ||
                 (tag == Tag.BOOL && !value.equals("true", true) && !value.equals("false", true))
