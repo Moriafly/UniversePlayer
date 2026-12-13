@@ -241,7 +241,7 @@ private fun guitarLyricText(text: String): String = text.replace(guitarComment, 
     .map { it.trim().replace(Regex("[ \\t]+"), " ") }
     .filter { it.any { ch -> ch.isLetterOrDigit() } }.joinToString("\n")
 
-private fun readNoteWorthyText(bytes: ByteArray): String? {
+internal fun readNoteWorthyText(bytes: ByteArray): String? {
     val raw = when {
         bytes.size >= 2 && bytes[0] == 255.toByte() && bytes[1] == 254.toByte() -> bytes.toString(Charsets.UTF_16LE)
         bytes.size >= 2 && bytes[0] == 254.toByte() && bytes[1] == 255.toByte() -> bytes.toString(Charsets.UTF_16BE)
@@ -270,7 +270,7 @@ private fun parseNwcQuoted(line: String, start: Int): String? = buildString {
                 'r' -> append('\r')
                 'n' -> append('\n')
                 't' -> append('\t')
-                '\\', '"' -> append(escaped)
+                '\\', '"', '\'' -> append(escaped)
                 else -> { append('\\'); append(escaped) }
             }
             else -> append(ch)

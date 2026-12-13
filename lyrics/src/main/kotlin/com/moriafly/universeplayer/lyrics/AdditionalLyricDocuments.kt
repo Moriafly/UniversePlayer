@@ -15,12 +15,13 @@ private val presentationBFiles = setOf("onsong", "onsongarchive", "osj", "ospres
 private val modernPresentationFiles = setOf("probundle", "proplaylist")
 private val singingSynthJsonFiles = setOf("ds", "dspx", "nn", "s5p", "svp", "ppsf")
 private val singingSynthNativeFiles = setOf("dv", "sk", "mtp", "svip3")
+private val singingSynthBFiles = setOf("tlp", "tlpx", "ust", "ustx", "ufdata", "tssln", "tsmsln", "vog", "vfp", "vsq", "vsqx", "vpr", "vprx")
 private val captureExtensions = setOf("har", "pcap", "pcapng")
 
 /** Bounds for the originally uploaded document. Inner parsers impose separate work and text limits. */
 fun additionalLyricFileLimit(name: String): Long? = when (name.substringAfterLast('.', "").lowercase()) {
     "har", in emailExtensions -> 64L * 1024 * 1024
-    "pcap", "pcapng", "svip", "pk2" -> 16L * 1024 * 1024
+    "pcap", "pcapng", "svip", "pk2", in singingSynthBFiles -> 16L * 1024 * 1024
     "prproj" -> 16L * 1024 * 1024
     "aep" -> 32L * 1024 * 1024
     in executableExtensions, "kmz", "fits", "fit", "fts" -> 32L * 1024 * 1024
@@ -49,6 +50,7 @@ fun decodeAdditionalLyricDocument(file: File, name: String, checkActive: () -> U
                 when (extension) {
                     in singingSynthJsonFiles -> decodeSingingSynthALyrics(bytes, extension)
                     in singingSynthNativeFiles -> decodeSingingSynthANativeLyrics(bytes, extension)
+                    in singingSynthBFiles -> decodeSingingSynthBLyrics(bytes, extension)
                     "gj" -> decodeGjgjLyrics(bytes)
                     "svip" -> decodeXStudioNrbfLyrics(bytes)
                     "ps_project" -> decodePocketSingerLyrics(bytes)
