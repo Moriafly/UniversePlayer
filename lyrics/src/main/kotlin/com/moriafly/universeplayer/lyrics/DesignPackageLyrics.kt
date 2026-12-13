@@ -34,6 +34,7 @@ fun decodeDesignPackageLyrics(file: File, extension: String): String? {
                     zip.getInputStream(entry).use { it.designReadBounded(DESIGN_MAX_INPUT) }?.let(::readFigCanvasLyrics)
                 }
             }
+            "kra" -> ZipFile(file).use(::readKritaLyrics)
             "sketch" -> ZipFile(file).use { zip ->
                 if (zip.size() > 8192) return null
                 readSketchLyrics(zip)

@@ -23,6 +23,20 @@ private val knownLyricNames = LyricsFormat.entries.mapTo(mutableSetOf()) { it.ex
 private val lyricYamlKey = Regex("""^[ \t]*(?:lyrics|plainLyrics|syncedLyrics|lyricLines)[ \t]*:""")
 private val rankMetadataName = Regex("""(?i)^(?:lyrics?|lrc|歌词|歌詞)(?:[._ -].*)?$""")
 
+// These suffixes can carry a supported timed/structured payload or an actual archive. A
+// suffix is never evidence of a native schema and never enables arbitrary-text import.
+internal val recoveryLyricExtensions = setOf(
+    "blitz", "c9c", "epc", "fia", "foil", "fq", "jamz", "lsy", "mac", "ppl",
+    "qsp", "scr", "shw", "spnmn", "st3", "stm", "vpagd",
+    "wsg", "xkm", "xss", "xtrc",
+)
+
+fun isLyricRecoveryFile(name: String): Boolean =
+    name.substringAfterLast('.', "").lowercase() in recoveryLyricExtensions
+
+fun isLyricRecoveryArchive(head: ByteArray): Boolean =
+    zipMagic(head) || gzipMagic(head) || tarHeader(head)
+
 fun isLyricContainer(name: String): Boolean =
     name.substringAfterLast('.', "").lowercase() in wrapperNames + setOf("zip", "gz")
 
@@ -60,6 +74,26 @@ internal fun decodeWrappedLyricBytes(bytes: ByteArray, name: String): String? {
         zipMagic(bytes) || tarHeader(bytes) -> null // use the seekable file API for archives
         else -> directLyricPayload(bytes, name, plainAllowed = false)
     }
+}
+
+internal fun decodeRecoveredLyrics(bytes: ByteArray, name: String): String? {
+    if (bytes.isEmpty() || bytes.size > MAX_GENERIC_LYRIC_INPUT_BYTES || isLyricRecoveryArchive(bytes)) return null
+    if (bytes.size >= 2 && bytes[0] == 'M'.code.toByte() && bytes[1] == 'Z'.code.toByte()) return null
+    val source = genericLyricText(bytes)
+    if (source != null) {
+        val value = source.trimStart()
+        if (value.contains("<!DOCTYPE", true) || value.contains("<!ENTITY", true)) return null
+        if (value.startsWith('<') && value.startsWith("<svg", true)) return null
+        directLyricPayload(bytes, name, plainAllowed = false)?.let { return it }
+        // Inline application data is only imported when it declares a known lyric structure.
+        if (value.startsWith('{')) decodeGenericStructuredLyrics(source, "json")?.let { return it }
+        return null
+    }
+    // Known binary karaoke signatures only; never probe arbitrary executables or media.
+    if (hasMidiKaraokeHeader(bytes)) return decodeMidiKaraoke(bytes)
+    if (hasBinaryKrcHeader(bytes)) return decodeBinaryKrc(bytes)
+    if (hasBinaryQrcHeader(bytes)) return decodeBinaryQrc(bytes)
+    return null
 }
 
 private fun directLyricPayload(bytes: ByteArray, name: String, plainAllowed: Boolean): String? {
@@ -110,7 +144,8 @@ private fun gzipLyric(input: InputStream, name: String, checkActive: () -> Unit)
                 data.copyOfRange(offset.toInt(), offset.toInt() + count)
             }
         } else {
-            directLyricPayload(data, base, plainAllowed = true)
+            if (isLyricRecoveryFile(name)) decodeRecoveredLyrics(data, name)
+            else directLyricPayload(data, base, plainAllowed = true)
         }
     }
 } catch (_: IOException) {

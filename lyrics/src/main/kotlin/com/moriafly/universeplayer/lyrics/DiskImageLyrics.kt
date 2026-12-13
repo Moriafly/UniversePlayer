@@ -17,7 +17,7 @@ internal fun interface LyricImageVisitor {
 }
 
 private const val MAX_MEMBER_BYTES = 1_048_576
-internal val diskLyricExtensions = setOf("iso", "img", "vhd", "vhdx", "vmdk", "vdi", "qcow2", "dmg", "wim", "esd")
+internal val diskLyricExtensions = setOf("iso", "img", "vhd", "vpc", "vhdx", "vmdk", "vdi", "qcow2", "dmg", "wim", "esd")
 
 fun isLyricDiskImage(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in diskLyricExtensions
 
@@ -39,6 +39,7 @@ internal fun decodeDiskImageLyrics(input: LyricDisk, name: String, preferredName
     val extension = name.substringAfterLast('.', "").lowercase()
     val disk = when (extension) {
         "iso", "img" -> input
+        "vpc" -> openVhdLyricDisk(input, "vhd") // QEMU names the classic VHD driver vpc.
         "vhd", "vhdx" -> openVhdLyricDisk(input, extension)
         "vmdk", "vdi" -> openVmdkVdiLyricDisk(input, extension)
         "qcow2", "dmg" -> openQcowDmgLyricDisk(input, extension)

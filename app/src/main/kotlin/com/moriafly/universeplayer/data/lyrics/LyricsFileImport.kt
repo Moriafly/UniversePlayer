@@ -13,6 +13,8 @@ import com.moriafly.universeplayer.lyrics.decodeLyricContainer
 import com.moriafly.universeplayer.lyrics.decodeLyricFile
 import com.moriafly.universeplayer.lyrics.isLyricDiskImage
 import com.moriafly.universeplayer.lyrics.isLyricContainer
+import com.moriafly.universeplayer.lyrics.isLyricRecoveryArchive
+import com.moriafly.universeplayer.lyrics.isLyricRecoveryFile
 import com.moriafly.universeplayer.lyrics.decodeLyricsArchive
 import com.moriafly.universeplayer.lyrics.decodeOfficeLyrics
 import com.moriafly.universeplayer.lyrics.decodeTabularLyrics
@@ -81,6 +83,21 @@ internal suspend fun readImportedLyrics(
             if (name != null && isLyricDiskImage(name)) {
                 return readImageLyrics(context, file, name)?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
             }
+            if (name != null && isLyricRecoveryFile(name)) {
+                val archive = context.contentResolver.openInputStream(file)?.use {
+                    isLyricRecoveryArchive(it.readNBytes(512))
+                } == true
+                if (archive) {
+                    val coroutine = currentCoroutineContext()
+                    val contents = withTemporaryLyricDocument(context, file, ".lyric-data", MAX_LYRIC_CONTAINER_BYTES) { local ->
+                        decodeLyricContainer(local, name) { coroutine.ensureActive() }
+                    }
+                    return contents?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
+                }
+                val contents = readLocalBytes(context, file, MAX_GENERIC_LYRIC_INPUT_BYTES)
+                    ?.let { decodeLyricFile(it, name) }
+                return contents?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
+            }
             val extension = name?.substringAfterLast('.', "")?.lowercase()
             if (name != null && (isLyricContainer(name) || extension in setOf("db", "sqlite", "sqlite3"))) {
                 val coroutine = currentCoroutineContext()
@@ -99,9 +116,9 @@ internal suspend fun readImportedLyrics(
                 return packaged?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
             }
             when (extension) {
-                "csv", "tsv", "json", "yaml", "yml", "xml", "rtf", "svg", "pb", "protobuf" ->
+                "csv", "tsv", "kleproj", "emk", "json", "yaml", "yml", "xml", "rtf", "svg", "pb", "protobuf" ->
                     decodeLyricFile(readLocalBytes(context, file, MAX_GENERIC_LYRIC_INPUT_BYTES) ?: return null, name)
-                "osz", "oszl", "yargsong" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_ARCHIVE_SIZE) {
+                "osz", "oszl", "yargsong", "kai" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_ARCHIVE_SIZE) {
                     decodeLyricsArchive(it, requireNotNull(name))
                 }
                 "docx", "docm", "odt", "pages" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_DOC_SIZE) {
@@ -111,13 +128,13 @@ internal suspend fun readImportedLyrics(
                     withTemporaryLyricDocument(context, file, ".data", MAX_TABULAR_LYRIC_BYTES) {
                         decodeTabularLyrics(it, requireNotNull(name))
                     }
-                "psd", "xcf" -> decodeLyricFile(
+                "psd", "psb", "xcf" -> decodeLyricFile(
                     readLocalBytes(context, file, MAX_RASTER_LYRIC_DESIGN_BYTES) ?: return null, name,
                 )
                 "obj", "gltf", "dxf" -> decodeLyricFile(
                     readLocalBytes(context, file, MAX_MODEL_LYRIC_BYTES) ?: return null, name,
                 )
-                "fig", "sketch" -> withTemporaryLyricDocument(context, file, ".design", MAX_LYRIC_DOC_SIZE) {
+                "fig", "sketch", "kra" -> withTemporaryLyricDocument(context, file, ".design", MAX_LYRIC_DOC_SIZE) {
                     decodeDesignPackageLyrics(it, requireNotNull(name).substringAfterLast('.').lowercase())
                 }
                 "blend" -> withTemporaryLyricDocument(context, file, ".blend", MAX_LYRIC_DOC_SIZE, ::decodeBlendLyrics)

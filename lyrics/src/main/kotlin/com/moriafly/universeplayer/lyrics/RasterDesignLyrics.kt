@@ -14,7 +14,7 @@ internal fun decodeRasterDesignLyrics(bytes: ByteArray, extension: String): Stri
     if (bytes.size !in 14..67_108_864) return null
     return try {
         val texts = when (extension.removePrefix(".").lowercase()) {
-            "psd" -> psdTextLayers(bytes)
+            "psd", "psb" -> psdTextLayers(bytes, extension.removePrefix(".").equals("psb", true))
             "xcf" -> xcfTextLayers(bytes)
             else -> return null
         }
@@ -43,9 +43,9 @@ private class RasterCursor(val data: ByteArray, var pos: Int = 0, val end: Int =
     fun u32(): Long = (u16().toLong() shl 16) or u16().toLong()
     fun u64(): Long = (u32() shl 32) or u32()
     fun skip(length: Int) { insist(length >= 0 && length <= remaining); pos += length }
-    fun length(): Int {
-        val n = u32()
-        insist(n <= remaining)
+    fun length(wide: Boolean = false): Int {
+        val n = if (wide) u64() else u32()
+        insist(n in 0..remaining.toLong())
         return n.toInt()
     }
     fun chunk(length: Int): RasterCursor {
@@ -67,22 +67,22 @@ private class RasterCursor(val data: ByteArray, var pos: Int = 0, val end: Int =
     }
 }
 
-private fun psdTextLayers(bytes: ByteArray): List<String> {
+private fun psdTextLayers(bytes: ByteArray, large: Boolean): List<String> {
     val file = RasterCursor(bytes)
-    if (file.ascii(4) != "8BPS" || file.u16() != 1) return emptyList()
+    if (file.ascii(4) != "8BPS" || file.u16() != (if (large) 2 else 1)) return emptyList()
     file.skip(20)
     repeat(2) { file.skip(file.length()) } // Color mode data and image resources.
-    val layerSection = file.chunk(file.length())
+    val layerSection = file.chunk(file.length(large))
     if (layerSection.remaining == 0) return emptyList()
-    val primary = layerSection.chunk(layerSection.length())
+    val primary = layerSection.chunk(layerSection.length(large))
     val text = ArrayList<String>()
-    if (primary.remaining > 0) text.addAll(readPsdLayerInfo(primary))
+    if (primary.remaining > 0) text.addAll(readPsdLayerInfo(primary, large))
     if (text.isNotEmpty() || layerSection.remaining < 4) return text
     layerSection.skip(layerSection.length()) // Global layer mask info.
     // 16-/32-bpc PSD may put layer records in Lr16/Lr32 instead of the primary layer info.
-    for (block in psdTaggedBlocks(layerSection)) {
+    for (block in psdTaggedBlocks(layerSection, large)) {
         if (block.first in listOf("Layr", "Lr16", "Lr32")) {
-            text.addAll(readPsdLayerInfo(block.second))
+            text.addAll(readPsdLayerInfo(block.second, large))
             if (text.isNotEmpty()) break
         }
     }
@@ -96,7 +96,7 @@ private fun boundedLayerAdd(text: MutableList<String>, value: String, current: I
     return total
 }
 
-private fun readPsdLayerInfo(info: RasterCursor): List<String> {
+private fun readPsdLayerInfo(info: RasterCursor, large: Boolean): List<String> {
     val count = kotlin.math.abs(info.u16().toShort().toInt())
     insist(count <= 4096)
     val layers = ArrayList<String>()
@@ -105,7 +105,7 @@ private fun readPsdLayerInfo(info: RasterCursor): List<String> {
         info.skip(16) // bounding rectangle
         val channels = info.u16()
         insist(channels <= 64)
-        info.skip(channels * 6 + 12) // channel descriptors, blend/flags metadata
+        info.skip(channels * (if (large) 10 else 6) + 12) // channel descriptors, blend/flags metadata
         val extra = info.chunk(info.length())
         extra.skip(extra.length()) // mask
         extra.skip(extra.length()) // blending ranges
@@ -113,7 +113,7 @@ private fun readPsdLayerInfo(info: RasterCursor): List<String> {
         extra.skip(nameBytes)
         extra.skip((4 - (1 + nameBytes) % 4) % 4)
         var layerText: String? = null
-        for ((key, block) in psdTaggedBlocks(extra)) {
+        for ((key, block) in psdTaggedBlocks(extra, large)) {
             if (key != "TySh") continue
             val candidate = readPsdTypeTool(block)
             if (!candidate.isNullOrBlank()) layerText = candidate
@@ -123,7 +123,11 @@ private fun readPsdLayerInfo(info: RasterCursor): List<String> {
     return layers
 }
 
-private fun psdTaggedBlocks(cursor: RasterCursor): Sequence<Pair<String, RasterCursor>> = sequence {
+private val psbWideKeys = setOf(
+    "LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn", "Alph", "FMsk", "lnk2", "FEid", "FXid", "PxSD",
+)
+
+private fun psdTaggedBlocks(cursor: RasterCursor, large: Boolean): Sequence<Pair<String, RasterCursor>> = sequence {
     var count = 0
     while (cursor.remaining >= 12) {
         insist(++count <= 16_384)
@@ -131,7 +135,7 @@ private fun psdTaggedBlocks(cursor: RasterCursor): Sequence<Pair<String, RasterC
         if (sig != "8BIM" && sig != "8B64") break
         cursor.skip(4)
         val key = cursor.ascii(4)
-        val length = if (sig == "8B64") cursor.u64() else cursor.u32()
+        val length = if (sig == "8B64" || large && key in psbWideKeys) cursor.u64() else cursor.u32()
         insist(length in 0..cursor.remaining.toLong())
         val child = cursor.chunk(length.toInt())
         yield(key to child)

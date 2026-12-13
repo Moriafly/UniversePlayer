@@ -27,6 +27,23 @@ class DiskImageLyricsTest {
     }
 
     @Test
+    fun acceptsClassicVhdUnderItsVpcName() {
+        val raw = hfsVolume()
+        val footer = ByteBuffer.allocate(512).apply {
+            put("conectix".encodeToByteArray())
+            putInt(8, 2)
+            putInt(12, 0x00010000)
+            putLong(16, -1L)
+            putLong(40, raw.size.toLong())
+            putLong(48, raw.size.toLong())
+            putInt(60, 2)
+            putInt(64, array().sumOf { it.toInt() and 255 }.inv())
+        }.array()
+        assertEquals("[00:01.20]第一行\n", decodeDiskImageLyrics(MemoryDisk(raw + footer), "song.vpc"))
+        assertNull(decodeDiskImageLyrics(MemoryDisk(raw), "song.vpc"))
+    }
+
+    @Test
     fun choosesTheMatchingSongAndDoesNotReadIrrelevantFiles() {
         val visitor = DiskLyricChoice("chorus")
         visitor.visit("readme.txt", 300) { error("Read a non-lyric file") }

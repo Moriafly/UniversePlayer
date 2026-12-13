@@ -23,9 +23,39 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     if (extension in setOf("archive", "backup", "bin", "project")) {
         return decodeWrappedLyricBytes(bytes, requireNotNull(fileName))?.takeIf(::validLyricSource)
     }
+    if (extension in setOf("vl", "rlf", "qsch", "sxf")) {
+        return decodeSpecialLyricProject(bytes, if (extension == "sxf") genericLyricText(bytes) else null, requireNotNull(extension))
+            ?.takeIf(::validLyricSource)
+    }
+    if (extension in recoveryLyricExtensions) {
+        return decodeRecoveredLyrics(bytes, requireNotNull(fileName))?.takeIf(::validLyricSource)
+    }
     val structured = extension in setOf("json", "yaml", "yml") && !compoundLyricsfile
     when (extension) {
         "zip", "db", "sqlite", "sqlite3" -> return null // use the seekable import route
+        "txth", "txtm" -> return bytes.takeIf { it.size <= 1_048_576 }
+            ?.let(::genericLyricText)?.let { karaokeImportSource(readAeneasQuotedLyrics(it, extension == "txth")) }
+            ?.takeIf(::validLyricSource)
+        "txml" -> return bytes.takeIf { it.size <= 1_048_576 }?.let(::genericLyricText)
+            ?.let(::decodeWordfastTxmlLyrics)?.takeIf(::validLyricSource)
+        "pu" -> return bytes.takeIf { it.size <= 1_048_576 }?.let(::genericLyricText)
+            ?.let(::decodePlantUmlLyrics)?.takeIf(::validLyricSource)
+        "sml" -> {
+            val text = bytes.takeIf { it.size <= 1_048_576 }?.let(::genericLyricText) ?: return null
+            if (detectMarkupSubtitleLyrics(text) !in setOf(LyricsFormat.SMIL, LyricsFormat.SMILTEXT)) return null
+            return text.takeIf { validLyricSource(it) && canSaveLyrics(it) }
+        }
+        "emk" -> return decodeExtremeKaraokeLyrics(bytes)?.takeIf(::validLyricSource)
+        "bcc" -> return bytes.takeIf { it.size <= 1_048_576 }?.let(::genericLyricText)
+            ?.let(::decodeBccLyrics)?.takeIf(::validLyricSource)
+        "kleproj" -> return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
+            ?.let(::decodeKleProjectLyrics)?.takeIf(::validLyricSource)
+        "kai" -> return null // uses a seekable archive
+        "cpm" -> return bytes.takeIf { it.size <= 1_048_576 }?.let(::genericLyricText)
+            ?.let(::decodeChordProLyrics)?.takeIf(::validLyricSource)
+        "csvh", "csvm" -> return bytes.takeIf { it.size <= 1_048_576 }
+            ?.let(::genericLyricText)?.let { karaokeImportSource(readAeneasCsvLyrics(it, extension == "csvh")) }
+            ?.takeIf(::validLyricSource)
         "csv", "tsv" -> return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
             ?.let { decodeDelimitedLyrics(it, extension) }?.takeIf(::validLyricSource)
         "pb", "protobuf" -> return bytes.takeIf { it.size <= MAX_GENERIC_LYRIC_INPUT_BYTES }
@@ -50,7 +80,7 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
         return decodeGenericStructuredLyrics(text, requireNotNull(extension))?.takeIf(::validLyricSource)
     }
     when (extension) {
-        "psd", "xcf" -> return bytes.takeIf { it.size in 1..MAX_RASTER_LYRIC_DESIGN_BYTES }
+        "psd", "psb", "xcf" -> return bytes.takeIf { it.size in 1..MAX_RASTER_LYRIC_DESIGN_BYTES }
             ?.let { decodeRasterDesignLyrics(it, extension) }?.takeIf(::validLyricSource)
         "ai" -> return bytes.takeIf { it.size in 1..MAX_MODEL_LYRIC_BYTES }
             ?.let(::decodeLegacyIllustratorLyrics)?.takeIf(::validLyricSource)
@@ -175,7 +205,9 @@ private fun readUntimedMpl(source: String): String? {
 
 /** The caller supplies a local, seekable file rather than materializing a beatmap in memory. */
 fun decodeLyricsArchive(file: File, fileName: String? = null): String? {
-    val parsed = if (fileName?.endsWith(".yargsong", true) == true) {
+    val parsed = if (fileName?.endsWith(".kai", true) == true) {
+        readKaiKaraokeLyrics(file)
+    } else if (fileName?.endsWith(".yargsong", true) == true) {
         FileInputStream(file).use {
             val members = readYargSongLyricMembers(it.channel)
             sequenceOf("notes.chart", "notes.mid").firstNotNullOfOrNull { name ->
