@@ -68,6 +68,7 @@ dependencies {
     implementation(libs.glasmio.preference)
     implementation(libs.room.runtime)
     implementation(libs.taglib)
+    implementation(libs.tesseract)
     ksp(libs.room.compiler)
     implementation(project(":player"))
     implementation(project(":lyrics"))

@@ -30,4 +30,5 @@
     <string name="usb_dac_disconnected">USB DAC 已断开</string>
     <string name="recent_audio_unavailable">上次打开的文件已不可用</string>
     <string name="recent_audio_save_failed">无法保存最近播放文件</string>
+    <string name="lyrics_ocr_model_required">位图字幕需要 OCR 模型。首次导入请同时选择字幕文件和 Tesseract tessdata_fast 4.1.0 的 .traineddata 文件。</string>
 </resources>

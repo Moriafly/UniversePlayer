@@ -34,4 +34,5 @@
     <string name="usb_dac_disconnected">USB DAC disconnected</string>
     <string name="recent_audio_unavailable">The last file is unavailable</string>
     <string name="recent_audio_save_failed">Unable to save this file to recent playback</string>
+    <string name="lyrics_ocr_model_required">Bitmap subtitles need an OCR model. Select the subtitle files together with a Tesseract tessdata_fast 4.1.0 .traineddata file.</string>
 </resources>

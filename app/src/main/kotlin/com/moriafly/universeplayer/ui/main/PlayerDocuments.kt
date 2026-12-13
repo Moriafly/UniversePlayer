@@ -55,13 +55,18 @@ internal class PlayerDocuments(
 
     private val openFolderLauncher = activity.registerForActivityResult(LocalTree()) { uri -> uri?.let(playerViewModel::importFolder) }
 
-    private val openLyricsLauncher = activity.registerForActivityResult(LocalDocument()) { uri ->
+    private val openLyricsLauncher = activity.registerForActivityResult(
+        object : ActivityResultContracts.OpenMultipleDocuments() {
+            override fun createIntent(context: Context, input: Array<String>): Intent =
+                super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        }
+    ) { uris ->
         val id = lyricsTarget
         val intoDraft = lyricsIntoDraft
         lyricsTarget = null
         lyricsIntoDraft = false
-        if (id != null && uri != null) {
-            if (intoDraft) lyricsViewModel.importLyricsDraft(id, uri) else lyricsViewModel.attachLyrics(id, uri)
+        if (id != null && uris.isNotEmpty()) {
+            if (intoDraft) lyricsViewModel.importLyricsDraft(id, uris) else lyricsViewModel.attachLyrics(id, uris)
         }
     }
 

@@ -10,6 +10,7 @@ import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.PlayerStorage
 import com.moriafly.universeplayer.data.library.MusicLibraryRepository
 import com.moriafly.universeplayer.data.library.Song
+import com.moriafly.universeplayer.data.lyrics.SubtitleOcrModelRequired
 import com.moriafly.universeplayer.data.lyrics.LyricsEditorFiles
 import com.moriafly.universeplayer.data.lyrics.LyricsExportRequest
 import com.moriafly.universeplayer.data.lyrics.lyricSourceFits
@@ -66,8 +67,8 @@ internal class LyricsViewModel(
         service.value?.refreshLyricsOverlay()
     }
 
-    fun attachLyrics(id: UUID, uri: Uri) = edit {
-        val lyrics = withContext(Dispatchers.IO) { readImportedLyrics(application, uri) }.orEmpty()
+    fun attachLyrics(id: UUID, uris: List<Uri>) = edit {
+        val lyrics = withContext(Dispatchers.IO) { readImportedLyrics(application, uris) }.orEmpty()
         require(lyrics.isNotBlank())
         val trackId = library.resolveTrackId(id)
         settings.edit().putString("lyrics.$trackId", lyrics).apply()
@@ -148,8 +149,8 @@ internal class LyricsViewModel(
         }
     }
 
-    fun importLyricsDraft(id: UUID, uri: Uri) = edit {
-        val source = withContext(Dispatchers.IO) { readImportedLyrics(application, uri) }.orEmpty()
+    fun importLyricsDraft(id: UUID, uris: List<Uri>) = edit {
+        val source = withContext(Dispatchers.IO) { readImportedLyrics(application, uris) }.orEmpty()
         require(source.isNotBlank() && '\u0000' !in source && lyricSourceFits(source))
         val canonicalId = library.resolveTrackId(id)
         val editor = mutableLyricsEditor.value as? LyricsEditorState.Ready
@@ -252,6 +253,9 @@ internal class LyricsViewModel(
                 action()
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: SubtitleOcrModelRequired) {
+                onFailure()
+                events.send(LyricsMessage.OCR_MODEL_REQUIRED)
             } catch (_: Exception) {
                 onFailure()
                 events.send(LyricsMessage.FAILED)
@@ -262,5 +266,6 @@ internal class LyricsViewModel(
 
 internal enum class LyricsMessage(@StringRes val text: Int) {
     EXPORTED(R.string.lyrics_exported),
+    OCR_MODEL_REQUIRED(R.string.lyrics_ocr_model_required),
     FAILED(R.string.operation_failed),
 }
