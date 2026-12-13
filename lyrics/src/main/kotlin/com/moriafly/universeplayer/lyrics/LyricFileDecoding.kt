@@ -11,9 +11,24 @@ const val MAX_RASTER_LYRIC_DESIGN_BYTES = 48 * 1024 * 1024
 const val MAX_MODEL_LYRIC_BYTES = 16 * 1024 * 1024
 private val legacyChineseLyrics = setOf("ksc", "trc", "qrc", "lrc", "lrcx")
 
+internal val singingSynthJsonFiles = setOf("ds", "dspx", "nn", "s5p", "svp", "ppsf")
+internal val singingSynthNativeFiles = setOf("dv", "sk", "mtp", "svip3")
+internal val singingSynthBFiles = setOf("tlp", "tlpx", "ust", "ustx", "ufdata", "tssln", "tsmsln", "vog", "vfp", "vsq", "vsqx", "vpr", "vprx")
+
 /** Convert a local lyric file into the source text used by the editor and player. */
 fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     val extension = fileName?.substringAfterLast('.', "")?.lowercase()
+    when (extension) {
+        in singingSynthJsonFiles -> return decodeSingingSynthALyrics(bytes, requireNotNull(extension))?.takeIf(::validLyricSource)
+        in singingSynthNativeFiles -> return decodeSingingSynthANativeLyrics(bytes, requireNotNull(extension))?.takeIf(::validLyricSource)
+        in singingSynthBFiles -> return decodeSingingSynthBLyrics(bytes, requireNotNull(extension))?.takeIf(::validLyricSource)
+        "gj" -> return decodeGjgjLyrics(bytes)?.takeIf(::validLyricSource)
+        "svip" -> return decodeXStudioNrbfLyrics(bytes)?.takeIf(::validLyricSource)
+        "ps_project" -> return decodePocketSingerLyrics(bytes)?.takeIf(::validLyricSource)
+        "msq" -> return bytes.takeIf { it.size in 1..MAX_GENERIC_LYRIC_INPUT_BYTES }
+            ?.let { strictDecode(it, Charsets.UTF_8) }?.removePrefix("\uFEFF")
+            ?.let(::decodeMikotoSequenceLyrics)?.takeIf(::validLyricSource)
+    }
     val compoundLyricsfile = fileName?.endsWith(".lyricsfile.yaml", true) == true ||
         fileName?.endsWith(".lyricsfile.yml", true) == true
     if (extension == "gz") {

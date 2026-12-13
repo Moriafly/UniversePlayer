@@ -13,9 +13,6 @@ private val notationExtensions = setOf("musicxml", "mxl", "mscx", "mscz", "abc",
 private val presentationFiles = setOf("pro4", "pro5", "pro6", "ews", "show", "sng")
 private val presentationBFiles = setOf("onsong", "onsongarchive", "osj", "ospres", "osservice", "ossong", "sbp", "sbpbackup", "sbs", "songpro")
 private val modernPresentationFiles = setOf("probundle", "proplaylist")
-private val singingSynthJsonFiles = setOf("ds", "dspx", "nn", "s5p", "svp", "ppsf")
-private val singingSynthNativeFiles = setOf("dv", "sk", "mtp", "svip3")
-private val singingSynthBFiles = setOf("tlp", "tlpx", "ust", "ustx", "ufdata", "tssln", "tsmsln", "vog", "vfp", "vsq", "vsqx", "vpr", "vprx")
 private val captureExtensions = setOf("har", "pcap", "pcapng")
 
 /** Bounds for the originally uploaded document. Inner parsers impose separate work and text limits. */
@@ -48,13 +45,8 @@ fun decodeAdditionalLyricDocument(file: File, name: String, checkActive: () -> U
                 if (bytes.size > limit) return null
                 checkActive()
                 when (extension) {
-                    in singingSynthJsonFiles -> decodeSingingSynthALyrics(bytes, extension)
-                    in singingSynthNativeFiles -> decodeSingingSynthANativeLyrics(bytes, extension)
-                    in singingSynthBFiles -> decodeSingingSynthBLyrics(bytes, extension)
-                    "gj" -> decodeGjgjLyrics(bytes)
-                    "svip" -> decodeXStudioNrbfLyrics(bytes)
-                    "ps_project" -> decodePocketSingerLyrics(bytes)
-                    "msq" -> decodeMikotoSequenceLyrics(bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF"))
+                    in singingSynthJsonFiles, in singingSynthNativeFiles, in singingSynthBFiles,
+                    "gj", "svip", "ps_project", "msq" -> decodeLyricFile(bytes, name)
                     in legacyScoreLyricExtensions -> decodeLegacyScoreLyrics(bytes, extension)
                     "musx" -> decodeFinaleScoreLyrics(bytes)
                     "cap" -> decodeCapellaBinaryScoreLyrics(bytes)
