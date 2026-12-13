@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import com.moriafly.universeplayer.data.library.readLocalBytes
 import com.moriafly.universeplayer.lyrics.decodeLyricFile
 import com.moriafly.universeplayer.lyrics.decodeLyricsArchive
+import com.moriafly.universeplayer.lyrics.decodeOfficeLyrics
 import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -25,6 +26,7 @@ internal suspend fun readImportedLyrics(context: Context, sources: List<Uri>): S
         val extension = named.getValue(file)?.substringAfterLast('.', "")?.lowercase()
         if (extension in setOf("sup", "cdg")) file to requireNotNull(extension) else null
     }
+    val pdf = subtitles.singleOrNull()?.takeIf { named.getValue(it)?.endsWith(".pdf", true) == true }
     val decoded = when {
         index != null && subtitles.size == 2 -> {
             val pair = subtitles.first { it != index }
@@ -33,11 +35,22 @@ internal suspend fun readImportedLyrics(context: Context, sources: List<Uri>): S
         bitmapFile != null -> readBitmapSubtitleLyrics(
             context, bitmapFile.first, null, bitmapFile.second, modelDocuments,
         )
+        pdf != null -> withTemporaryLyricDocument(context, pdf, ".pdf", MAX_PDF_LYRIC_BYTES.toLong()) {
+            readPdfDocumentLyrics(context, it, modelDocuments)
+        }
         subtitles.size == 1 && modelDocuments.isEmpty() -> {
             val file = subtitles.single()
             val name = named.getValue(file)
             when (name?.substringAfterLast('.', "")?.lowercase()) {
-                "osz", "oszl", "yargsong" -> readLyricsArchiveDocument(context, file, requireNotNull(name))
+                "osz", "oszl", "yargsong" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_ARCHIVE_SIZE) {
+                    decodeLyricsArchive(it, requireNotNull(name))
+                }
+                "docx", "docm", "odt", "pages" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_DOC_SIZE) {
+                    decodeOfficeLyrics(it, requireNotNull(name))
+                }
+                "doc" -> decodeLyricFile(
+                    readLocalBytes(context, file, MAX_LYRIC_WORD_SIZE) ?: return null, name,
+                )
                 "kfn", "kary" -> decodeLyricFile(
                     readLocalBytes(context, file, 64 * 1024 * 1024) ?: return null, name,
                 )
@@ -50,9 +63,17 @@ internal suspend fun readImportedLyrics(context: Context, sources: List<Uri>): S
 }
 
 private const val MAX_LYRIC_ARCHIVE_SIZE = 512L * 1024 * 1024
+private const val MAX_LYRIC_DOC_SIZE = 128L * 1024 * 1024
+private const val MAX_LYRIC_WORD_SIZE = 24 * 1024 * 1024
 
-private suspend fun readLyricsArchiveDocument(context: Context, source: Uri, fileName: String): String? {
-    val archive = File.createTempFile("lyrics-archive-", ".zip", context.cacheDir)
+private suspend fun withTemporaryLyricDocument(
+    context: Context,
+    source: Uri,
+    suffix: String,
+    maxBytes: Long,
+    read: suspend (File) -> String?,
+): String? {
+    val archive = File.createTempFile("lyrics-import-", suffix, context.cacheDir)
     try {
         val coroutine = currentCoroutineContext()
         context.contentResolver.openInputStream(source)?.use { input ->
@@ -64,13 +85,13 @@ private suspend fun readLyricsArchiveDocument(context: Context, source: Uri, fil
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > MAX_LYRIC_ARCHIVE_SIZE) return null
+                    if (total > maxBytes) return null
                     output.write(buffer, 0, count)
                 }
             }
         } ?: return null
         coroutine.ensureActive()
-        return decodeLyricsArchive(archive, fileName)
+        return read(archive)
     } finally {
         archive.delete()
     }

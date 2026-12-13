@@ -15,6 +15,8 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     if (extension in setOf("osz", "oszl")) {
         return parseOsuOrOpenLpArchive(bytes, ::decodeArchiveLyricsMember)?.takeIf(::validLyricSource)
     }
+    if (extension == "doc") return readBinaryWordLyrics(bytes)?.takeIf(::validLyricSource)
+    if (extension in setOf("docx", "docm", "odt", "pages", "pdf")) return null
     if (extension == "kary") return decodeKaryLyrics(bytes)?.takeIf(::validLyricSource)
     if (extension == "wrd") return decodeWrdLyrics(bytes)?.takeIf(::validLyricSource)
     if (extension == "kok") {
@@ -51,6 +53,9 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
         if (it.trimStart().startsWith("# VobSub index file", ignoreCase = true)) return null
         // .js means JACOsub here, never a JavaScript program or JSONP wrapper.
         if (extension == "js" && lyricsFormat(it) != LyricsFormat.JSS) return null
+        if (extension in setOf("md", "tex", "rst", "adoc")) {
+            return decodeDocumentLyrics(it, requireNotNull(extension))?.takeIf(::validLyricSource)
+        }
         if (extension == "chart" || extension == "ultrastar") {
             val expected = if (extension == "chart") LyricsFormat.CHART else LyricsFormat.ULTRASTAR
             return it.takeIf { detectRhythmLyrics(it) == expected && readRhythmLyrics(it, expected).isNotEmpty() }
@@ -134,3 +139,8 @@ private fun decodeArchiveLyricsMember(name: String, bytes: ByteArray): String? =
     decodeLyricFile(bytes, name)?.takeIf {
         (name.equals("lyrics.txt", true) || lyricsFormat(it) != LyricsFormat.TEXT) && canSaveLyrics(it)
     }
+
+/** Extract Office document content from a local package without expanding archive paths. */
+fun decodeOfficeLyrics(file: File, fileName: String): String? =
+    readOfficeLyrics(file, fileName.substringAfterLast('.', "").lowercase(), ::readStaticVbaLyrics)
+        ?.takeIf(::validLyricSource)

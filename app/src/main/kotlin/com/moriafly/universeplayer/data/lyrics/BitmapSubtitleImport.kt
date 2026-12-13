@@ -173,3 +173,28 @@ private fun clock(milliseconds: Long): String {
     val s = milliseconds / 1000 % 60
     return String.format(Locale.ROOT, "%02d:%02d:%02d,%03d", h, m, s, milliseconds % 1000)
 }
+
+/** Load OCR models only if the system PDF reader encounters a page without visible text. */
+internal suspend fun readPdfDocumentLyrics(context: Context, file: File, modelDocuments: List<Uri>): String? {
+    var engine: TessBaseAPI? = null
+    try {
+        return readPdfLyrics(file) { bitmap ->
+            val reader = engine ?: run {
+                val (root, languages) = loadSubtitleModels(context, modelDocuments)
+                TessBaseAPI().also { created ->
+                    engine = created
+                    check(created.init(root.absolutePath, languages))
+                    created.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+                }
+            }
+            try {
+                reader.setImage(bitmap)
+                reader.getUTF8Text().orEmpty()
+            } finally {
+                reader.clear()
+            }
+        }
+    } finally {
+        engine?.recycle()
+    }
+}
