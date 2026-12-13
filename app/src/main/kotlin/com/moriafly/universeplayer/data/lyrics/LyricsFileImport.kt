@@ -2,14 +2,19 @@ package com.moriafly.universeplayer.data.lyrics
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.moriafly.universeplayer.data.library.readLocalBytes
+import com.moriafly.universeplayer.lyrics.decodeDiskImageLyrics
 import com.moriafly.universeplayer.lyrics.decodeLyricFile
+import com.moriafly.universeplayer.lyrics.isLyricDiskImage
 import com.moriafly.universeplayer.lyrics.decodeLyricsArchive
 import com.moriafly.universeplayer.lyrics.decodeOfficeLyrics
 import com.moriafly.universeplayer.lyrics.decodeTabularLyrics
 import com.moriafly.universeplayer.lyrics.MAX_TABULAR_LYRIC_BYTES
+import com.moriafly.universeplayer.playback.readWimLyricCandidate
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -63,6 +68,9 @@ internal suspend fun readImportedLyrics(
         subtitles.size == 1 && modelDocuments.isEmpty() -> {
             val file = subtitles.single()
             val name = named.getValue(file)
+            if (name != null && isLyricDiskImage(name)) {
+                return readImageLyrics(context, file, name)?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
+            }
             when (name?.substringAfterLast('.', "")?.lowercase()) {
                 "osz", "oszl", "yargsong" -> withTemporaryLyricDocument(context, file, ".archive", MAX_LYRIC_ARCHIVE_SIZE) {
                     decodeLyricsArchive(it, requireNotNull(name))
@@ -120,5 +128,40 @@ private suspend fun withTemporaryLyricDocument(
         return read(archive)
     } finally {
         archive.delete()
+    }
+}
+
+private const val MAX_CACHED_LYRIC_IMAGE = 4L * 1024 * 1024 * 1024
+private const val CACHE_FREE_HEADROOM = 128L * 1024 * 1024
+
+private suspend fun readImageLyrics(context: Context, uri: Uri, name: String): String? {
+    val wim = name.substringAfterLast('.').lowercase() in setOf("wim", "esd")
+    val coroutine = currentCoroutineContext()
+    fun readWim(file: File): String? {
+        coroutine.ensureActive()
+        val (member, contents) = readWimLyricCandidate(file, context.cacheDir) ?: return null
+        coroutine.ensureActive()
+        return decodeLyricFile(contents, member)
+    }
+    // Real files can be scanned positionally without copying their virtual disks to app storage.
+    val fd = context.contentResolver.openFileDescriptor(uri, "r")
+    if (fd != null) {
+        ParcelFileDescriptor.AutoCloseInputStream(fd).use { input ->
+            if (fd.statSize > 0) {
+                try {
+                    if (wim) return readWim(File("/proc/self/fd/${fd.fd}"))
+                    return decodeDiskImageLyrics(input.channel, name, checkActive = { coroutine.ensureActive() })
+                } catch (_: IOException) {
+                    // A provider can advertise size yet supply a descriptor that cannot seek.
+                }
+            }
+        }
+    }
+    val copyLimit = minOf(MAX_CACHED_LYRIC_IMAGE, context.cacheDir.usableSpace - CACHE_FREE_HEADROOM)
+    if (copyLimit <= 0) return null
+    return withTemporaryLyricDocument(context, uri, ".disk-image", copyLimit) { local ->
+        if (wim) readWim(local) else local.inputStream().use {
+            decodeDiskImageLyrics(it.channel, name, checkActive = { coroutine.ensureActive() })
+        }
     }
 }

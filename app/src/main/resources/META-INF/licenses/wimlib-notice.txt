@@ -1,0 +1,12 @@
+This application uses libwim (wimlib 1.14.5), dynamically linked as libwim.so.
+Copyright (C) Eric Biggers and contributors; consult the source for all notices.
+The library is distributed here under the GNU Lesser General Public License,
+version 2.1 or (at your option) any later version. See wimlib-LGPL-2.1.txt.
+
+Corresponding upstream source:
+https://wimlib.net/downloads/wimlib-1.14.5.tar.gz
+SHA-256: 84221a3abd5b91228f15f8e6065c335a336237b5738197b75bf419eea561a194
+Build recipe: scripts/build-wimlib-android.sh in the application source tree.
+The source is unmodified. The build recipe uses a shared library so it can be
+replaced by a compatible modified build. Reverse engineering for debugging
+such modifications is permitted under the library's license.

@@ -6,6 +6,7 @@ mod decoder;
 mod source_spectrogram;
 mod usb;
 mod waveform_peaks;
+mod wim_lyrics;
 
 use decoder::Decoder;
 use jni::JNIEnv;

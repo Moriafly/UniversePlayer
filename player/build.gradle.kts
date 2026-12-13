@@ -109,10 +109,63 @@ val ffmpegTasks = androidTargets.keys.map { abi ->
     }
 }
 
+val wimlibVersion = "1.14.5"
+val wimlibSha256 = "84221a3abd5b91228f15f8e6065c335a336237b5738197b75bf419eea561a194"
+val wimlibArchive = layout.buildDirectory.file("downloads/wimlib-$wimlibVersion.tar.gz")
+val downloadWimlib = tasks.register("downloadWimlib") {
+    inputs.property("sha256", wimlibSha256)
+    outputs.file(wimlibArchive)
+    doLast {
+        val archive = wimlibArchive.get().asFile
+        fun digest(file: File): String = HexFormat.of().formatHex(
+            MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+        )
+        if (!archive.isFile || digest(archive) != wimlibSha256) {
+            val source = URI.create("https://wimlib.net/downloads/${archive.name}").toURL().openConnection()
+            source.connectTimeout = 30_000
+            source.readTimeout = 60_000
+            val download = temporaryDir.resolve(archive.name)
+            source.getInputStream().use { input ->
+                download.outputStream().use { output -> input.copyTo(output) }
+            }
+            check(digest(download) == wimlibSha256) { "wimlib $wimlibVersion SHA-256 mismatch" }
+            download.copyTo(archive, overwrite = true)
+        }
+    }
+}
+val wimlibScript = rootProject.layout.projectDirectory.file("scripts/build-wimlib-android.sh")
+val wimlibLibraries = layout.buildDirectory.dir("wimlib/libs")
+val wimlibTasks = androidTargets.keys.map { abi ->
+    tasks.register<Exec>("buildWimlib${abi.replace('-', '_')}") {
+        val workDirectory = layout.buildDirectory.dir("wimlib/work/$wimlibVersion/$abi")
+        val outputDirectory = wimlibLibraries.map { it.dir(abi) }
+        dependsOn(downloadWimlib)
+        inputs.files(wimlibScript, wimlibArchive)
+        inputs.property("ndkPath", sdkNdkPath)
+        inputs.property("minimumSdk", minimumSdk)
+        inputs.property("bash", ffmpegBash)
+        outputs.dir(outputDirectory)
+        localState.register(workDirectory)
+        doFirst {
+            commandLine(
+                ffmpegBash,
+                wimlibScript.asFile.absolutePath,
+                abi,
+                minimumSdk.toString(),
+                sdkNdkPath.get(),
+                wimlibArchive.get().asFile.absolutePath,
+                workDirectory.get().asFile.absolutePath,
+                outputDirectory.get().asFile.absolutePath,
+            )
+        }
+    }
+}
+
 val buildRustAndroid = tasks.register<BuildRustAndroid>("buildRustAndroid") {
-    dependsOn(ffmpegTasks)
+    dependsOn(ffmpegTasks, wimlibTasks)
     rustSources.set(rootProject.layout.projectDirectory.dir("rust/player-core"))
     ffmpegLibs.set(ffmpegLibraries)
+    wimlibLibs.set(wimlibLibraries)
     ndkPath.set(sdkNdkPath)
     apiLevel.set(minimumSdk)
     targets.set(androidTargets)
@@ -130,6 +183,8 @@ abstract class BuildRustAndroid : DefaultTask() {
     abstract val rustSources: DirectoryProperty
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val ffmpegLibs: DirectoryProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val wimlibLibs: DirectoryProperty
     @get:Input abstract val ndkPath: Property<String>
     @get:Input abstract val apiLevel: Property<Int>
     @get:Input abstract val targets: MapProperty<String, String>
@@ -152,6 +207,7 @@ abstract class BuildRustAndroid : DefaultTask() {
             check(linker.isFile) { "Android NDK linker not found at $linker" }
             val linkerVariable = "CARGO_TARGET_${target.uppercase().replace('-', '_')}_LINKER"
             val libraryDirectory = ffmpegLibs.dir(abi).get().asFile
+            val wimDirectory = wimlibLibs.dir(abi).get().asFile
             execOperations.exec {
                 workingDir(rustSources.get().asFile)
                 environment(linkerVariable, linker.absolutePath)
@@ -161,10 +217,13 @@ abstract class BuildRustAndroid : DefaultTask() {
                 environment("AR_$compilerTarget", toolchain.resolve("llvm-ar$executable").absolutePath)
                 environment("CFLAGS_$compilerTarget", "--target=$target${apiLevel.get()}")
                 environment("FFMPEG_LIB_DIR", libraryDirectory.absolutePath)
+                environment("WIMLIB_LIB_DIR", wimDirectory.absolutePath)
                 environment("CARGO_ENCODED_RUSTFLAGS", "-Clink-arg=-Wl,-z,max-page-size=16384")
                 commandLine("cargo", "build", "--locked", "--release", "--target", target,
                     "--target-dir", targetDirectory.absolutePath)
             }
+            wimDirectory.resolve("libwim.so")
+                .copyTo(jniLibs.file("$abi/libwim.so").get().asFile, overwrite = true)
             val library = "libuniverse_player_core.so"
             targetDirectory.resolve("$target/release/$library")
                 .copyTo(jniLibs.file("$abi/$library").get().asFile, overwrite = true)
