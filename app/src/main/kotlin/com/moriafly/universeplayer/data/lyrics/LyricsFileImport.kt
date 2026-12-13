@@ -165,6 +165,9 @@ internal suspend fun readImportedLyrics(
                 return packaged?.takeIf(::lyricSourceFits)?.let(::ImportedLyrics)
             }
             when (extension) {
+                "ewpx" -> withTemporaryLyricDocument(context, file, ".ewpx", 128L * 1024 * 1024) {
+                    readEasyWorshipPresentationLyrics(it, context.cacheDir)
+                }
                 "ewsx" -> withTemporaryLyricDocument(context, file, ".ewsx", 128L * 1024 * 1024) {
                     readEasyWorshipScheduleLyrics(it, context.cacheDir)
                 }
