@@ -10,7 +10,7 @@ import org.junit.Test
 
 class BinarySpreadsheetTest {
     @Test fun xlsbKeepsWorksheetOrderCoordinatesAndCachedFormulaText() {
-        val book = record(131) + bundle("rId2", "First") + bundle("rId1", "Second") +
+        val book = record(131) + bundle("rId2", "First") + bundle("rId1", "Second", beta = true) +
             bundle("rId3", "Do not follow") + record(132)
         val row1 = record(0, ints(0)) + record(7, ints(1, 0, 0)) +
             record(8, ints(3, 0) + wstr("已缓存"))
@@ -70,7 +70,8 @@ class BinarySpreadsheetTest {
     }
 
     private val relation = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
-    private fun bundle(id: String, title: String) = record(156, ints(0, 1) + wstr(id) + wstr(title))
+    private fun bundle(id: String, title: String, beta: Boolean = false) =
+        record(156, (if (beta) ints(0, 0, 2) else ints(0, 1)) + wstr(id) + wstr(title))
     private fun bytes(size: Int) = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
     private fun ints(vararg values: Int) = bytes(values.size * 4).apply { values.forEach { putInt(it) } }.array()
     private fun shorts(vararg values: Int) = bytes(values.size * 2).apply { values.forEach { putShort(it.toShort()) } }.array()

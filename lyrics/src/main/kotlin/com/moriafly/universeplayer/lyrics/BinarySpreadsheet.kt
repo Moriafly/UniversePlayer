@@ -260,8 +260,14 @@ private fun readXlsb(zip: ZipFile): List<LyricSheet> {
     val titles = ArrayList<Pair<String, String>>()
     for (r in xlsbRecords(book)) if (r.type == 156) {
         if (r.size < 16 || titles.size >= 64) throw InvalidOfficeFile()
-        val (rid, next) = xlsbString(book, r.from + 8, r.end)
-        val (name) = xlsbString(book, next, r.end)
+        // Pre-release Excel used an extra 4-byte prefix before the tab ID. Only switch
+        // when the published layout has an invalid tab ID, then validate the whole record.
+        val offset = if (book.i32(r.from + 4) in 1..65535) r.from + 8
+            else if (r.size >= 20 && book.i32(r.from + 8) in 1..65535) r.from + 12
+            else throw InvalidOfficeFile()
+        val (rid, next) = if (book.i32(offset) == -1) "" to offset + 4 else xlsbString(book, offset, r.end)
+        val (name, afterName) = xlsbString(book, next, r.end)
+        if (afterName != r.end || name.isBlank() || name.length > 31) throw InvalidOfficeFile()
         val target = targets[rid] ?: continue // Chartsheets and macrosheets are intentionally not imported.
         titles.add(name to target)
     }
