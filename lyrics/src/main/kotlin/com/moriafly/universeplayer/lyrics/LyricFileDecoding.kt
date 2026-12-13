@@ -13,7 +13,7 @@ private val legacyChineseLyrics = setOf("ksc", "trc", "qrc", "lrc", "lrcx")
 
 internal val singingSynthJsonFiles = setOf("ds", "dspx", "nn", "s5p", "svp", "ppsf")
 internal val singingSynthNativeFiles = setOf("dv", "sk", "mtp", "svip3")
-internal val singingSynthBFiles = setOf("tlp", "tlpx", "ust", "ustx", "ufdata", "tssln", "tsmsln", "vog", "vfp", "vsq", "vsqx", "vpr", "vprx")
+internal val singingSynthBFiles = setOf("tlp", "tlpx", "ust", "ustx", "ufdata", "tssln", "tsmsln", "tssprj", "vog", "vfp", "vsq", "vsqx", "vpr", "vprx")
 
 /** Convert a local lyric file into the source text used by the editor and player. */
 fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {

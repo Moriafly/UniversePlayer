@@ -38,7 +38,7 @@ internal fun decodeSingingSynthBLyrics(bytes: ByteArray, extension: String): Str
         "vpr", "vprx" -> synthZipMember(bytes, "Project/sequence.json")?.let {
             readVocaloidJson(synthJson(it), extension.endsWith("x", true))
         }
-        "tssln", "tsmsln" -> readVoiSona(bytes, extension.endsWith("tsmsln", true))
+        "tssln", "tsmsln", "tssprj" -> readVoiSona(bytes, extension.lowercase(Locale.ROOT).removePrefix("."))
         "vsqx" -> readVsqx(bytes)
         "vsq" -> readVsq(bytes)
         "ufdata" -> readUfData(synthJson(bytes))
@@ -608,10 +608,17 @@ private class SynthJuce(private val data: ByteArray) {
     }
 }
 
-private fun readVoiSona(bytes: ByteArray, mobile: Boolean): SynthScore? {
+private fun readVoiSona(bytes: ByteArray, extension: String): SynthScore? {
     val root = SynthJuce(bytes).read()
-    if (root.name != if (mobile) "MobileSongEditor" else "TSSolution") return null
-    val states = if (mobile) {
+    val expected = when (extension) {
+        "tssprj" -> "StateInformation"
+        "tsmsln" -> "MobileSongEditor"
+        "tssln" -> "TSSolution"
+        else -> return null
+    }
+    if (root.name != expected) return null
+    // VoiSona's single-song export is the raw StateInformation ValueTree.
+    val states = if (extension == "tssprj") listOf(root) else if (extension == "tsmsln") {
         root.childrenNamed("MobileSinger").flatMap { singer ->
             singer.sub("ModileSingerData").flatMap { child ->
                 child.sub("StateInformation") + if (child.name == "StateInformation") listOf(child) else emptyList()

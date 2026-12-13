@@ -125,6 +125,11 @@ L0="歌&詞","a",0,0
         val mobile = node("MobileSongEditor", emptyMap(), node("MobileSinger", mapOf("ModileSingerData" to state)))
         hasCue("tssln", desktop)
         hasCue("tsmsln", mobile)
+        val standalone = state.copyOfRange(1, state.size)
+        hasCue("tssprj", standalone)
+        assertNull(decodeSingingSynthBLyrics(desktop, "tssprj"))
+        assertNull(decodeSingingSynthBLyrics(standalone, "tssln"))
+        assertNull(decodeSingingSynthBLyrics(standalone.copyOf(standalone.size - 1), "tssprj"))
         assertNull(decodeSingingSynthBLyrics(desktop.copyOf(desktop.size - 1), "tssln"))
     }
 }
