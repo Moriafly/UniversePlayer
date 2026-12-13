@@ -26,7 +26,7 @@ fun additionalLyricFileLimit(name: String): Long? = when (name.substringAfterLas
     in presentationBFiles, in modernPresentationFiles -> 32L * 1024 * 1024
     in objectExtensions, in presentationFiles -> 2L * 1024 * 1024
     in fontExtensions, in scientificExtensions, in projectExtensions, in notationExtensions,
-    in singingSynthJsonFiles, in singingSynthNativeFiles, "gj", "ps_project", "msq", "nwc", "nwz", "gp3", "mus" -> 8L * 1024 * 1024
+    in singingSynthJsonFiles, in singingSynthNativeFiles, "gj", "ps_project", "msq", "nwc", "nwz", "gp3", "gtp", "mus" -> 8L * 1024 * 1024
     else -> null
 }
 
@@ -46,7 +46,7 @@ fun decodeAdditionalLyricDocument(file: File, name: String, checkActive: () -> U
                 checkActive()
                 when (extension) {
                     in singingSynthJsonFiles, in singingSynthNativeFiles, in singingSynthBFiles,
-                    "gj", "svip", "ps_project", "msq", "gp3", "mus" -> decodeLyricFile(bytes, name)
+                    "gj", "svip", "ps_project", "msq", "gp3", "gtp", "mus" -> decodeLyricFile(bytes, name)
                     in legacyScoreLyricExtensions -> decodeLegacyScoreLyrics(bytes, extension)
                     "musx" -> decodeFinaleScoreLyrics(bytes)
                     "cap" -> decodeCapellaBinaryScoreLyrics(bytes)

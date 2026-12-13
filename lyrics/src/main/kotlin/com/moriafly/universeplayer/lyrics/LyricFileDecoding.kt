@@ -23,6 +23,7 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
         in singingSynthNativeFiles -> return decodeSingingSynthANativeLyrics(bytes, requireNotNull(extension))?.takeIf(::validLyricSource)
         in singingSynthBFiles -> return decodeSingingSynthBLyrics(bytes, requireNotNull(extension))?.takeIf(::validLyricSource)
         "mus" -> return decodeNativeFinaleMusLyrics(bytes)?.takeIf(::validLyricSource)
+        "gtp" -> return decodeNativeGtpLyrics(bytes)?.takeIf(::validLyricSource)
         "gp3" -> return decodeGuitarPro3Lyrics(bytes)?.takeIf(::validLyricSource)
         "gj" -> return decodeGjgjLyrics(bytes)?.takeIf(::validLyricSource)
         "svip" -> return decodeXStudioNrbfLyrics(bytes)?.takeIf(::validLyricSource)

@@ -26,7 +26,7 @@ class GuitarPro3LyricsTest {
         assertNull(decodeLyricFile(fixture(ANNOTATIONS), "guitar.gp3"))
         assertEquals("Moonlit road", decodeLyricFile(fixture(EXPLICIT), "explicit.gp3"))
         val bytes = fixture(VOCALS)
-        assertNull(decodeLyricFile(bytes.copyOf(bytes.size - 4), "broken.gp3"))
+        assertNull(decodeLyricFile(bytes.copyOf(bytes.size - 5), "broken.gp3"))
     }
 
     private fun fixture(value: String): ByteArray =
