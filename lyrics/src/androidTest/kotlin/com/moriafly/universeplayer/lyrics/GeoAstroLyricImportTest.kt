@@ -28,34 +28,39 @@ class GeoAstroLyricImportTest {
         check(read("""<!DOCTYPE gpx SYSTEM "file:///not-read"><gpx><metadata><desc>X</desc></metadata></gpx>""","gpx")==null)
         check(read("""{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"description":"One","name":"Skip"},"geometry":null},{"type":"Feature","properties":{"lyrics":["Two","三"],"description":"Skip"},"geometry":null}]}""","geojson") == "One\nTwo\n三")
         check(read("""{"type":"Feature","properties":{"name":"Skip"},"geometry":null}""","geojson")==null)
-        val pdb = """HEADER    OXYGEN TRANSPORT
-    REMARK 999 LYRICS: Stay beside me
-    REMARK 999 until tonight
-    REMARK   2 RESOLUTION.    3.00 ANGSTROMS.
-    END"""
+        val pdb = """
+            |HEADER    OXYGEN TRANSPORT
+            |REMARK 999 LYRICS: Stay beside me
+            |REMARK 999 until tonight
+            |REMARK   2 RESOLUTION.    3.00 ANGSTROMS.
+            |END
+        """.trimMargin()
         check(read(pdb,"pdb") == "Stay beside me\nuntil tonight")
         check(read("HEADER    OXYGEN TRANSPORT\nREMARK   2 RESOLUTION.    3.00 ANGSTROMS.\nEND","pdb")==null)
-        val cif = """data_lyrics
-    _cell.length_a 4.9
-    _song.lyrics
-    ;
-    Sing with me
-    tonight
-    ;
-    loop_
-    _lyrics.text
-    _lyrics.other
-    'A second line' no
-    第三句 no
-    """
+        val cif = """
+            |data_lyrics
+            |_cell.length_a 4.9
+            |_song.lyrics
+            |;
+            |Sing with me
+            |tonight
+            |;
+            |loop_
+            |_lyrics.text
+            |_lyrics.other
+            |'A second line' no
+            |第三句 no
+        """.trimMargin()
         check(read(cif,"cif") == "Sing with me\ntonight\nA second line\n第三句")
         check(read("data_crystal\n_struct.title 'No lyrics'\n","cif")==null)
-        val mol = """Hydrogen
-      UniversePlayer
-    A line in the molfile comment
-      1  0  0  0  0  0            999 V2000
-        0.0000    0.0000    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0
-    M  END"""
+        val mol = """
+            |Hydrogen
+            |  UniversePlayer
+            |A line in the molfile comment
+            |  1  0  0  0  0  0            999 V2000
+            |    0.0000    0.0000    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0
+            |M  END
+        """.trimMargin()
         check(read(mol,"mol") == "A line in the molfile comment")
         val sdf = mol + "\n>  <LYRICS>\nEmbedded lyric field\nNext line\n\n>  <MOLECULAR_WEIGHT>\n1.00\n\n" + "$$$$\n"
         check(read(sdf,"sdf") == "A line in the molfile comment\nEmbedded lyric field\nNext line")
