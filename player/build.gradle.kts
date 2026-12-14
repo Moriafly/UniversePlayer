@@ -242,11 +242,11 @@ if (providers.gradleProperty("enableDwgLyrics").map(String::toBooleanStrict).get
         outputs.file(archive)
         doLast {
             val file = archive.get().asFile
-            fun sha(source: File) = java.util.HexFormat.of().formatHex(
-                java.security.MessageDigest.getInstance("SHA-256").digest(source.readBytes())
+            fun sha(source: File) = HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(source.readBytes())
             )
             if (!file.isFile || sha(file) != hash) {
-                val connection = java.net.URI.create("https://ftp.gnu.org/gnu/libredwg/${file.name}").toURL().openConnection()
+                val connection = URI.create("https://ftp.gnu.org/gnu/libredwg/${file.name}").toURL().openConnection()
                 connection.connectTimeout = 30_000
                 connection.readTimeout = 60_000
                 val staged = temporaryDir.resolve(file.name)

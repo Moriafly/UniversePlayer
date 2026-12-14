@@ -34,7 +34,8 @@ private class YargLyricPackage(private val channel: SeekableByteChannel) {
         while (output.hasRemaining()) {
             if (channel.read(output) <= 0) throw IOException("Incomplete YARG song")
         }
-        return output.flip()
+        output.flip()
+        return output
     }
 
     private fun decoded(offset: Long, length: Int): ByteBuffer {
