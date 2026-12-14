@@ -2,6 +2,7 @@ package com.moriafly.universeplayer.ui.screen.lyricseditor
 
 import android.app.Application
 import android.net.Uri
+import androidx.annotation.MainThread
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,6 +60,7 @@ internal class LyricsViewModel(
     val lyricsExportRequests = exportLyrics.receiveAsFlow()
     private var draftWrite: Job? = null
     private var flushedDraft: Job? = null
+    private var draftImportRevision = 0L
 
     suspend fun loadLyrics(id: UUID): String {
         return playbackLyrics(settings, library, id)
@@ -166,8 +168,22 @@ internal class LyricsViewModel(
     }
 
     fun importLyricsDraft(id: UUID, uris: List<Uri>) = edit {
-        val imported = requireNotNull(withContext(Dispatchers.IO) { readImportedLyrics(application, uris) })
-        storeImportedDraft(library.resolveTrackId(id), imported)
+        importIntoOpenEditor(id) {
+            withContext(Dispatchers.IO) { readImportedLyrics(application, uris) }
+        }
+    }
+
+    @MainThread
+    internal suspend fun importIntoOpenEditor(id: UUID, read: suspend () -> ImportedLyrics?) {
+        val editor = mutableLyricsEditor.value as? LyricsEditorState.Ready ?: return
+        if (editor.working || editor.song.id != id) return
+        val request = ++draftImportRevision
+        val imported = read()
+        val canonicalId = library.resolveTrackId(id)
+        // Every edit and reopen creates a new immutable Ready, even for identical text.
+        // Recheck after the last suspension, before either editor or disk can be written.
+        if (request != draftImportRevision || mutableLyricsEditor.value !== editor || canonicalId != id) return
+        storeImportedDraft(canonicalId, requireNotNull(imported))
     }
 
     private suspend fun storeImportedDraft(canonicalId: UUID, imported: ImportedLyrics) {
