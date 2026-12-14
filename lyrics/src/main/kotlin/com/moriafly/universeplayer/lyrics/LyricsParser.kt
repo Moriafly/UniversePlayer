@@ -77,8 +77,38 @@ enum class LyricsFormat(val extension: String, val mimeType: String) {
     val supportsLrcSynchronization: Boolean get() = this == TEXT || this == LRC
 }
 
+// The editor, drafts and playback all persist the source alone. Keep a format
+// hint only where discarding the file name would change the interpretation.
+private val importHeaders = mapOf(
+    "[upformat:lrc]\n" to LyricsFormat.LRC,
+    "[upformat:spl]\n" to LyricsFormat.SPL,
+    "[upformat:dks]\n" to LyricsFormat.DKS,
+)
+
+internal fun retainLyricFormat(text: String, extension: String?): String {
+    val expected = when (extension) {
+        "dks" -> LyricsFormat.DKS
+        "spl", "eslrc" -> LyricsFormat.SPL
+        "lrc", "lrcutf8", "elrc", "rlrc", "tlrc" -> LyricsFormat.LRC
+        else -> return text
+    }
+    val detected = lyricsFormat(text)
+    if (detected == expected) return text
+    val ambiguous = when (expected) {
+        LyricsFormat.DKS -> detected == LyricsFormat.LRC && readLegacySubtitleLyrics(text, expected).isNotEmpty()
+        LyricsFormat.SPL -> detected == LyricsFormat.LRC && readSpl(text).any { it.timeMillis >= 0 }
+        LyricsFormat.LRC -> detected == LyricsFormat.DKS
+        else -> false
+    }
+    return if (ambiguous) importHeaders.entries.first { it.value == expected }.key + text else text
+}
+
+fun exportedLyricSource(source: String): String =
+    importHeaders.keys.firstOrNull { source.startsWith(it) }?.let { source.removePrefix(it) } ?: source
+
 fun lyricsFormat(source: String): LyricsFormat {
     val text = source.removePrefix("\uFEFF")
+    for ((header, format) in importHeaders) if (text.startsWith(header)) return format
     if (ttmlRoot.containsMatchIn(text)) return LyricsFormat.TTML
     detectSubtitleFormat(text)?.let { return it }
     if (detectZrce(text)) return LyricsFormat.ZRCE

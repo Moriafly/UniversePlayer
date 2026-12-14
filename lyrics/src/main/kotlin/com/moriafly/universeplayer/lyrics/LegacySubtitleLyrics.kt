@@ -48,13 +48,11 @@ internal fun detectLegacySubtitleLyrics(source: String): LyricsFormat? {
         rows.take(32).any { it.equals(SUBVIEWER1_START, true) }
     ) return LyricsFormat.SUBVIEWER
     if (vktMarker.matches(first) || first.equals("# <HEAD>", true) && rows.any(vktMarker::matches)) return LyricsFormat.VKT
-    val possibleDks = dksMarker.matchEntire(first)?.groupValues?.get(2)
-    // Colon-fraction LRC can have the same start stamp, so require an explicit end cue.
-    if (!possibleDks.isNullOrBlank() && rows.zipWithNext().any { (line, following) ->
-            val start = dksMarker.matchEntire(line) ?: return@any false
-            val end = dksMarker.matchEntire(following) ?: return@any false
-            start.groupValues[2].isNotBlank() && end.groupValues[2].isBlank() &&
-                (legacyClock(end.groupValues[1]) ?: -1) > (legacyClock(start.groupValues[1]) ?: Long.MAX_VALUE)
+    // [hh:mm:ss] with a blank closing row is also valid [mm:ss:cc] LRC.
+    // A bare source needs DKS-specific markup; the importer retains explicit .dks.
+    if (dksMarker.matches(first) && rows.any { line ->
+            val cue = dksMarker.matchEntire(line) ?: return@any false
+            cue.groupValues[2].contains("[br]", ignoreCase = true) && legacyClock(cue.groupValues[1]) != null
         }
     ) return LyricsFormat.DKS
     if (rows.take(32).any(mpSubFormat::matches)) return LyricsFormat.MPSUB

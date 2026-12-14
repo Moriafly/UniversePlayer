@@ -177,7 +177,7 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
             return readUntimedMpl(it)?.takeIf(::validLyricSource)
         }
         if (extension == "zrce" && lyricsFormat(it) != LyricsFormat.ZRCE) return null
-        return it
+        return retainLyricFormat(it, extension).takeIf(::validLyricSource)
     }
     if (!utf16 && extension == "mrc" && bytes.size % 2 == 0) {
         strictDecode(bytes, Charsets.UTF_16LE)?.takeIf { text ->
@@ -187,6 +187,7 @@ fun decodeLyricFile(bytes: ByteArray, fileName: String? = null): String? {
     if (utf16 || unicode != null || extension !in legacyChineseLyrics) return null
     val legacy = strictDecode(bytes, Charset.forName("GB18030")) ?: return null
     return legacy.takeIf { validLyricSource(it) && lyricsFormat(it) != LyricsFormat.TEXT }
+        ?.let { retainLyricFormat(it, extension) }?.takeIf(::validLyricSource)
 }
 
 private fun validLyricSource(text: String): Boolean =

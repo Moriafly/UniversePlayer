@@ -196,10 +196,12 @@ private fun readLqe(source: String): List<LyricLine> {
                 else -> null
             }
             // Do not recursively decode another container hidden in a section.
-            if (actualFormat == expected ||
-                (expected == LyricsFormat.LRC && actualFormat == LyricsFormat.TEXT) ||
-                (expected == LyricsFormat.SPL && actualFormat == LyricsFormat.LRC)
-            ) parseLyrics(block.source) else emptyList()
+            when {
+                expected == LyricsFormat.SPL && actualFormat == LyricsFormat.LRC -> readSpl(block.source)
+                actualFormat == expected || (expected == LyricsFormat.LRC && actualFormat == LyricsFormat.TEXT) ->
+                    parseLyrics(block.source)
+                else -> emptyList()
+            }
         }
     }
     var lines = blocks.firstOrNull { it.kind == "lyrics" }?.let(::parseBlock).orEmpty()

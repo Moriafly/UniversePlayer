@@ -18,25 +18,21 @@ private fun leadingSplStamps(line: String): List<MatchResult> = buildList {
         val match = splStamp.matchAt(line, offset) ?: break
         add(match)
         offset = match.range.last + 1
+        while (offset < line.length && line[offset].isWhitespace()) offset++
     }
 }
 
+// An empty timestamp may simply clear an LRC line for an interlude.
+// Require a marker inside the lyric or precision beyond the LRC grammar.
 internal fun looksLikeSpl(source: String): Boolean {
-    var preceding: Long? = null
     for (raw in source.lineSequence()) {
         val line = raw.trim()
         val stamps = leadingSplStamps(line)
-        val last = stamps.lastOrNull()
-        if (last == null) {
-            if (line.isEmpty() || (!isAwlrcField(line) && lrcHeader.matches(line))) preceding = null
-            continue
-        }
-        val start = splTime(stamps.first().groupValues[1])
-        val body = line.substring(last.range.last + 1).trim()
-        if (start != null && body.isEmpty() && stamps.size == 1 && preceding?.let { start > it } == true) return true
-        if (start != null && splStamp.containsMatchIn(body)) return true
-        if (start != null && stamps.any { it.groupValues[1].substringAfter('.', "").length > 3 }) return true
-        preceding = start
+        val first = stamps.firstOrNull() ?: continue
+        if (splTime(first.groupValues[1]) == null) continue
+        if (stamps.any { it.groupValues[1].substringAfter('.', "").length > 3 }) return true
+        val body = line.substring(stamps.last().range.last + 1)
+        if (splStamp.findAll(body).any { splTime(it.groupValues[1]) != null }) return true
     }
     return false
 }

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.AtomicFile
 import com.moriafly.universeplayer.data.PlayerStorage
 import com.moriafly.universeplayer.data.library.MAX_LOCAL_TEXT_BYTES
+import com.moriafly.universeplayer.lyrics.exportedLyricSource
 import com.moriafly.universeplayer.lyrics.lyricsFormat
 import java.io.File
 import java.io.FileNotFoundException
@@ -61,7 +62,7 @@ internal class LyricsEditorFiles(private val context: Context) {
         val format = lyricsFormat(source)
         val safeName = title.map { if (it in "/\\:*?\"<>|" || it.isISOControl()) '_' else it }
             .joinToString("").trim().trim('.').take(100).ifBlank { "lyrics" }
-        File(exports, token.toString()).writeText(source, Charsets.UTF_8)
+        File(exports, token.toString()).writeText(exportedLyricSource(source), Charsets.UTF_8)
         LyricsExportRequest(token, "$safeName.${format.extension}", format.mimeType)
     }
 
