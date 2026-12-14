@@ -2,6 +2,7 @@ package com.moriafly.universeplayer.ui.screen.lyricseditor
 
 import android.app.Application
 import android.net.Uri
+import androidx.annotation.MainThread
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,12 +11,12 @@ import com.moriafly.universeplayer.data.PlayerDatabase
 import com.moriafly.universeplayer.data.PlayerStorage
 import com.moriafly.universeplayer.data.library.MusicLibraryRepository
 import com.moriafly.universeplayer.data.library.Song
-import com.moriafly.universeplayer.data.library.readLocalText
 import com.moriafly.universeplayer.data.lyrics.LyricsEditorFiles
 import com.moriafly.universeplayer.data.lyrics.LyricsExportRequest
 import com.moriafly.universeplayer.data.lyrics.lyricSourceFits
 import com.moriafly.universeplayer.data.lyrics.playbackLyricDelay
 import com.moriafly.universeplayer.data.lyrics.playbackLyrics
+import com.moriafly.universeplayer.data.lyrics.readImportedLyrics
 import com.moriafly.universeplayer.lyrics.LyricCompanionKind
 import com.moriafly.universeplayer.lyrics.LyricsFormat
 import com.moriafly.universeplayer.lyrics.canSaveLyrics
@@ -52,6 +53,7 @@ internal class LyricsViewModel(
     val lyricsEditor = mutableLyricsEditor.asStateFlow()
     private val exportLyrics = Channel<LyricsExportRequest>(Channel.BUFFERED)
     val lyricsExportRequests = exportLyrics.receiveAsFlow()
+    private var draftImportRevision = 0L
     private var draftWrite: Job? = null
     private var flushedDraft: Job? = null
 
@@ -67,7 +69,7 @@ internal class LyricsViewModel(
     }
 
     fun attachLyrics(id: UUID, uri: Uri) = edit {
-        val lyrics = withContext(Dispatchers.IO) { readLocalText(application, uri) }.orEmpty()
+        val lyrics = withContext(Dispatchers.IO) { readImportedLyrics(application, uri) }.orEmpty()
         require(lyrics.isNotBlank())
         val trackId = library.resolveTrackId(id)
         settings.edit().putString("lyrics.$trackId", lyrics).apply()
@@ -149,16 +151,23 @@ internal class LyricsViewModel(
     }
 
     fun importLyricsDraft(id: UUID, uri: Uri) = edit {
-        val source = withContext(Dispatchers.IO) { readLocalText(application, uri) }.orEmpty()
-        require(source.isNotBlank() && '\u0000' !in source && lyricSourceFits(source))
-        val canonicalId = library.resolveTrackId(id)
-        val editor = mutableLyricsEditor.value as? LyricsEditorState.Ready
-        if (editor?.song?.id == canonicalId) {
-            updateLyricsEditor(source)
-            checkpointLyricsEditor()
-        } else {
-            editorFiles.writeDraft(canonicalId, source)
+        importIntoOpenEditor(id) {
+            withContext(Dispatchers.IO) { readImportedLyrics(application, uri) }
         }
+    }
+
+    @MainThread
+    internal suspend fun importIntoOpenEditor(id: UUID, read: suspend () -> String?) {
+        val editor = mutableLyricsEditor.value as? LyricsEditorState.Ready ?: return
+        if (editor.working || editor.song.id != id) return
+        val request = ++draftImportRevision
+        val source = read()
+        val canonicalId = library.resolveTrackId(id)
+        // Edits and reopens replace Ready. A newer import can supersede an older one
+        // even when it produces identical text, so also check its request number.
+        if (request != draftImportRevision || mutableLyricsEditor.value !== editor || canonicalId != id) return
+        updateLyricsEditor(requireNotNull(source))
+        checkpointLyricsEditor()
     }
 
     fun saveLyricsDraft() = updateSavedLyrics { editor, id, previous ->
