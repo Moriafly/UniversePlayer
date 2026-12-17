@@ -5,7 +5,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import com.moriafly.universeplayer.ui.screen.player.ArtworkLayout
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -291,7 +291,7 @@ private fun LibraryApp(
         analyze = viewModel::openTrackAnalysis,
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    ArtworkLayout(current, preferences.playback, Modifier.fillMaxSize()) {
         val viewportHeight = maxHeight
         val viewportWidth = maxWidth
         val inlinePlayer = viewportWidth >= 620.dp && viewportWidth > viewportHeight && current != null

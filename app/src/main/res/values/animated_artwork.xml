@@ -1,0 +1,8 @@
+<resources>
+    <string name="animated_artwork">Animated album art</string>
+    <string name="artwork_names">MP4 filenames</string>
+    <string name="artwork_hint">Put videos beside the song. The song’s filename with .mp4 is tried first, then these names in order. Enter one name per line.</string>
+    <string name="artwork_access">Allow video access for media library</string>
+    <string name="artwork_loop_pause">Pause 1 second between loops</string>
+    <string name="artwork_speed">Artwork speed</string>
+</resources>

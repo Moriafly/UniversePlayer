@@ -31,6 +31,10 @@ internal fun SharedPreferences.readPlaybackPreferences(): PlaybackPreferences = 
         ?: TransitionStyle.CROSSFADE,
     crossfadeSeconds = getInt("crossfade_seconds", 5).coerceIn(1, 12),
     gaplessPlayback = getBoolean("gapless_playback", true),
+    animatedArtwork = getBoolean("animated_artwork", false),
+    artworkLoopPause = getBoolean("artwork_loop_pause", true),
+    artworkSpeed = getFloat("artwork_speed", 1f).takeIf { it in artworkSpeeds } ?: 1f,
+    artworkNames = getString("artwork_names", null) ?: DefaultArtworkNames,
     rate = readPlaybackRate(),
 )
 
@@ -54,6 +58,10 @@ internal fun SharedPreferences.Editor.putPlaybackPreferences(
         .putString("transition_style", preferences.transitionStyle.name)
         .putInt("crossfade_seconds", preferences.crossfadeSeconds)
         .putBoolean("gapless_playback", preferences.gaplessPlayback)
+        .putBoolean("animated_artwork", preferences.animatedArtwork)
+        .putBoolean("artwork_loop_pause", preferences.artworkLoopPause)
+        .putFloat("artwork_speed", preferences.artworkSpeed)
+        .putString("artwork_names", preferences.artworkNames)
         .putPlaybackRate(preferences.rate)
 
 internal const val PLAYBACK_SPEED_KEY = "playback_speed_percent"

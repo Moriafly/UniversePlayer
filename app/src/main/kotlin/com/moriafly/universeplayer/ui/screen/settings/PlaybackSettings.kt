@@ -1,5 +1,12 @@
 package com.moriafly.universeplayer.ui.screen.settings
 
+import android.Manifest
+import android.app.AlertDialog
+import android.os.Build
+import android.widget.EditText
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -16,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moriafly.universeplayer.R
 import com.moriafly.universeplayer.data.playback.ReplayGainScanState
 import com.moriafly.universeplayer.data.playback.TransitionStyle
+import com.moriafly.universeplayer.data.playback.artworkSpeeds
 import com.moriafly.universeplayer.data.settings.LibraryPreferences
 import com.moriafly.universeplayer.playback.CrossfeedPreset
 import com.moriafly.universeplayer.playback.CrossfeedSettings
@@ -64,6 +72,61 @@ internal fun LazyListScope.playbackSettings(
             SettingLink(Setting.REPLAY_GAIN, onOpen, stringResource(playback.replayGain.mode.label))
             SettingLink(Setting.CROSSFEED, onOpen, stringResource(playback.crossfeed.preset.label))
             SettingLink(EqualizerPage.CONTROLS, onOpen)
+        }
+    }
+    item {
+        val context = LocalContext.current
+        SettingsGroup {
+            SettingSwitch(R.string.animated_artwork, playback.animatedArtwork) {
+                onPreferences(preferences.copy(playback = playback.copy(animatedArtwork = it)))
+            }
+            if (playback.animatedArtwork) {
+                SettingSwitch(R.string.artwork_loop_pause, playback.artworkLoopPause) {
+                    onPreferences(preferences.copy(playback = playback.copy(artworkLoopPause = it)))
+                }
+                val labels = artworkSpeeds.map { "${it}×" }.toTypedArray()
+                GlasmioListRow(
+                    title = stringResource(R.string.artwork_speed),
+                    detail = "${playback.artworkSpeed}×",
+                    onClick = {
+                        AlertDialog.Builder(context)
+                            .setTitle(R.string.artwork_speed)
+                            .setSingleChoiceItems(labels, artworkSpeeds.indexOf(playback.artworkSpeed)) { dialog, index ->
+                                onPreferences(preferences.copy(playback = playback.copy(artworkSpeed = artworkSpeeds[index])))
+                                dialog.dismiss()
+                            }
+                            .setNegativeButton(R.string.cancel, null)
+                            .show()
+                    },
+                )
+                GlasmioListRow(
+                    title = stringResource(R.string.artwork_names),
+                    detail = playback.artworkNames.lines().count { it.isNotBlank() }.toString(),
+                    onClick = {
+                        val input = EditText(context).apply {
+                            setText(playback.artworkNames)
+                            setMinLines(5)
+                            setMaxLines(10)
+                            setHorizontallyScrolling(false)
+                        }
+                        AlertDialog.Builder(context)
+                            .setTitle(R.string.artwork_names)
+                            .setMessage(R.string.artwork_hint)
+                            .setView(input)
+                            .setNegativeButton(R.string.cancel, null)
+                            .setPositiveButton(R.string.save) { _, _ ->
+                                onPreferences(preferences.copy(playback = playback.copy(artworkNames = input.text.toString())))
+                            }.show()
+                    },
+                )
+                if (Build.VERSION.SDK_INT >= 33) {
+                    val access = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                    GlasmioListRow(
+                        title = stringResource(R.string.artwork_access),
+                        onClick = { access.launch(Manifest.permission.READ_MEDIA_VIDEO) },
+                    )
+                }
+            }
         }
     }
     item {

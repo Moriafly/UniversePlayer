@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import com.moriafly.universeplayer.ui.screen.player.AlbumVideo
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +72,7 @@ internal fun SongCollectionPage(
     @StringRes emptyLabel: Int = R.string.empty_collection,
     remove: ((Song) -> Unit)? = null,
     move: ((Song, Int) -> Unit)? = null,
+    animateAlbum: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     ScreenList(
@@ -87,7 +91,10 @@ internal fun SongCollectionPage(
             }
             songs.isEmpty() -> item(key = "collection_status") { EmptyCollection(emptyLabel) }
             else -> {
-                if (showArtwork) item(key = "collection_artwork") { CollectionArtwork(title, songs.first(), songs.size) }
+                if (showArtwork) item(key = "collection_artwork") {
+                    val videoSong = if (animateAlbum) songs.find { it.id == currentId } ?: songs.first() else null
+                    CollectionArtwork(title, songs.first(), songs.size, videoSong)
+                }
                 item(key = "collection_playback") { LibraryPlaybackActions(songs, libraryActions.play) }
                 songItems(songs, currentId, libraryActions, remove = remove, move = move)
             }
@@ -105,13 +112,16 @@ private fun EmptyCollection(@StringRes label: Int) {
 }
 
 @Composable
-private fun CollectionArtwork(title: String, cover: Song, songCount: Int) {
+private fun CollectionArtwork(title: String, cover: Song, songCount: Int, videoSong: Song?) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = IosPageHorizontalPadding, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Cover(cover, Modifier.size(160.dp), radius = 18.dp)
+        Box(Modifier.size(160.dp).clip(RoundedCornerShape(18.dp))) {
+            Cover(cover, Modifier.matchParentSize(), radius = 18.dp)
+            if (videoSong != null) AlbumVideo(videoSong, Modifier.matchParentSize())
+        }
         PlayerText(title, style = GlasmioTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         PlayerText(
             text = pluralStringResource(R.plurals.song_count, songCount, songCount),
